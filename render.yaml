@@ -28,10 +28,11 @@ services:
         value: "true"
       - key: BEHIND_PROXY
         value: "true"
-      # Two proxies stand in front of the app: Vercel (sets X-Forwarded-For to the visitor's address, overwriting any
-      # value the visitor sent) and Render (adds Vercel's address). The visitor is the 2nd entry from the right.
+      # Measured on the live site (/api/health?whoami=1): Vercel sets X-Forwarded-For to the visitor's address, then
+      # Cloudflare (in front of Render) adds Vercel's, Render's edge adds Cloudflare's and Render's network its own:
+      # [visitor, vercel, cloudflare, render]. The visitor is the 4th entry from the right.
       - key: TRUSTED_PROXY_COUNT
-        value: "2"
+        value: "4"
       - key: FRONTEND_URL # the Vercel address, e.g. https://avaibe-linkedin-demo.vercel.app (links in emails open it)
         sync: false
       # Outgoing email (sign-up confirmation, invitations, password reset). Required: the API won't start without

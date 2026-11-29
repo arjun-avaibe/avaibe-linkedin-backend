@@ -76,7 +76,8 @@ Tables are created and updated automatically: Render runs `migrate` every time t
 1. `https://<vercel address>/api/health` shows `{"status": "ok"}`.
 2. `https://<vercel address>/api/health?whoami=1` shows `"your_ip"`: it must be **your own public IP** (compare with
    any "what is my IP" site). If it shows an address that isn't yours, the limits per network would treat every
-   visitor as one: change `TRUSTED_PROXY_COUNT` on Render (2 = Vercel + Render) and check again.
+   visitor as one: `forwarded_for` lists the path, and `TRUSTED_PROXY_COUNT` on Render must be the visitor's position from the
+   right (4 today: visitor, Vercel, Cloudflare, Render) and check again.
 3. **Create an account** with a real mailbox: the confirmation email arrives, its link opens the live site (not
    `localhost`), and you land on "Welcome, <name>".
 4. Add the company, then Settings → Team → invite a second mailbox: the invitation arrives and its link works.
