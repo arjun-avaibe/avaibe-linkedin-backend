@@ -22,6 +22,7 @@ from core.services.ai.context import (
     _round,
 )
 from core.services.analytics import performance as a
+from core.services.analytics import reports
 from core.services.analytics import suggestions as rules
 
 log = logging.getLogger("ai")
@@ -86,10 +87,10 @@ def build_context(account: Account) -> dict:
     """A compact, factual summary of the account for the prompt."""
     posts = a.load_posts(account.id)
     cp = a.main_checkpoint(posts)  # 7d for history imported from LinkedIn
-    ov = a.overview(posts, cp)
+    ov = reports.overview(posts, cp)
     has_aud = ov["posts_with_audience"] >= a.min_slot_posts()
     metric = "uae_impressions" if has_aud else "impressions"
-    rk = a.rankings(posts, cp, metric, 5)
+    rk = reports.rankings(posts, cp, metric, 5)
 
     def post_brief(row: dict) -> dict:
         p = row["post"]
@@ -106,7 +107,7 @@ def build_context(account: Account) -> dict:
             "caption_start": f"<untrusted_post_text>{(p.get('caption') or '')[:280]}</untrusted_post_text>",
         }
 
-    cons = a.consistency(posts, cp)
+    cons = reports.consistency(posts, cp)
     latest_followers = (
         PageAudience.objects.filter(account=account, audience="followers").order_by("-as_of").values_list("as_of", flat=True).first()
     )
@@ -125,10 +126,10 @@ def build_context(account: Account) -> dict:
         "overview": {k: _round(v) for k, v in ov.items()},
         "top_posts": [post_brief(r) for r in rk["top"]],
         "lowest_posts": [post_brief(r) for r in rk["bottom"][:3]],
-        "formats": [{k: _round(v) for k, v in f.items()} for f in a.format_comparison(posts, cp) if f["posts"]],
-        "topics": [{k: _round(v) for k, v in g.items()} for g in a.groups(posts, cp, "topic")[:10]],
-        "weekdays": [{k: _round(v) for k, v in g.items()} for g in a.groups(posts, cp, "weekday")],
-        "best_slots_uae": a.best_slots(posts, cp),
+        "formats": [{k: _round(v) for k, v in f.items()} for f in reports.format_comparison(posts, cp) if f["posts"]],
+        "topics": [{k: _round(v) for k, v in g.items()} for g in reports.groups(posts, cp, "topic")[:10]],
+        "weekdays": [{k: _round(v) for k, v in g.items()} for g in reports.groups(posts, cp, "weekday")],
+        "best_slots_uae": reports.best_slots(posts, cp),
         "consistency": {
             "weekly_posts_last_12": [w["posts"] for w in cons["weekly_posts"]],
             "windows": [{"days": w["days"], "median_trend": w["median_impressions_trend"], "uae_trend": w["uae_impressions_trend"],

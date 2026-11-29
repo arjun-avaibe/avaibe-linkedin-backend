@@ -9,7 +9,7 @@ from core.auth.permissions import check_account
 from core.constants.posts import CHECKPOINT_HOURS
 from core.schemas.analytics import SimilarIn
 from core.services.analytics import performance as a
-from core.services.analytics import similar
+from core.services.analytics import reports, similar
 from core.services.analytics import suggestions as sugg
 
 CHECKPOINT_Q = list(CHECKPOINT_HOURS) + ["latest"]
@@ -39,7 +39,7 @@ def _cp(request) -> str:
 
 @api_view(["GET"])
 def overview(request):
-    return Response(a.overview(_posts(request), _cp(request)))
+    return Response(reports.overview(_posts(request), _cp(request)))
 
 
 @api_view(["GET"])
@@ -58,4 +58,4 @@ def similar_posts(request):
 
 @api_view(["GET"])
 def due_snapshots(request):
-    return Response(a.due_snapshots(_posts(request)))
+    return Response(reports.due_snapshots(_posts(request)))

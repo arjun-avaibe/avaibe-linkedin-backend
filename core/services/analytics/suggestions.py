@@ -14,6 +14,7 @@ from typing import Any
 from core.common.timeutil import now_utc, slot_label
 from core.models import Post
 from core.services.analytics import performance as a
+from core.services.analytics import reports
 
 FORMAT_NAMES = {
     "image": "image",
@@ -80,7 +81,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
     # Suggestions compare posts at the same age: the checkpoint most posts have
     cp = a.main_checkpoint(posts)
     rows = a.build_rows(posts, cp)
-    ov = a.overview(posts, cp)
+    ov = reports.overview(posts, cp)
     has_audience = ov["posts_with_audience"] >= a.min_slot_posts()
     metric = "uae_impressions" if has_audience else "impressions"
     mlabel = "estimated UAE impressions" if has_audience else "impressions"
@@ -89,7 +90,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
     out: list[dict[str, Any]] = []
 
     # ---------------------------------------------------------------- data first
-    due = a.due_snapshots(posts)
+    due = reports.due_snapshots(posts)
     if due:
         out.append(_s(
             id="due-snapshots", category="data", priority="high",
@@ -172,7 +173,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
         return {"metric": metric, "metric_label": mlabel, "baseline": baseline, "checkpoint": cp, "suggestions": out}
 
     # ---------------------------------------------------------------- timing
-    hm = a.heatmap(posts, cp, metric, None)
+    hm = reports.heatmap(posts, cp, metric, None)
     best = hm["suggestion"]
     if best and best["median"] > baseline:
         lift = best["median"] / baseline - 1
@@ -218,7 +219,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
     # ---------------------------------------------------------------- format
     fkey = "median_uae_impressions" if has_audience else "median_impressions"
     fmts = [
-        f for f in a.format_comparison(posts, cp)
+        f for f in reports.format_comparison(posts, cp)
         if f["format"] != "untagged" and _count(f, has_audience) >= 3 and f[fkey] is not None
     ]
     if fmts:
@@ -247,7 +248,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
 
     # ---------------------------------------------------------------- topics
     gkey = "median_uae_impressions" if has_audience else "median_impressions"
-    topics = [g for g in a.groups(posts, cp, "topic") if _count(g, has_audience) >= 3 and g["key"] != "(not set)" and g[gkey] is not None]
+    topics = [g for g in reports.groups(posts, cp, "topic") if _count(g, has_audience) >= 3 and g["key"] != "(not set)" and g[gkey] is not None]
     suffix = " with audience data" if has_audience else ""
     if topics:
         best_t = max(topics, key=lambda g: g[gkey])
@@ -286,8 +287,8 @@ def build(posts: list[Post]) -> dict[str, Any]:
             ))
 
     # ---------------------------------------------------------------- CTA (clicks, not just likes)
-    ctas = [g for g in a.groups(posts, cp, "cta") if g["posts"] >= 3 and g["key"] != "(not set)" and g["median_clicks"] is not None]
-    overall_clicks = a._med([r.snap.clicks for r in rows])
+    ctas = [g for g in reports.groups(posts, cp, "cta") if g["posts"] >= 3 and g["key"] != "(not set)" and g["median_clicks"] is not None]
+    overall_clicks = a.median_of([r.snap.clicks for r in rows])
     if ctas and overall_clicks:
         best_c = max(ctas, key=lambda g: g["median_clicks"])
         lift = best_c["median_clicks"] / overall_clicks - 1
@@ -306,7 +307,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
             ))
 
     # ---------------------------------------------------------------- consistency and trends
-    cons = a.consistency(posts, cp)
+    cons = reports.consistency(posts, cp)
     last4 = [w["posts"] for w in cons["weekly_posts"][-4:]]
     if sum(last4) < 4:
         out.append(_s(

@@ -8,6 +8,7 @@ from rest_framework.test import APIClient
 
 from core.models import Account, Post, Snapshot
 from core.services.analytics import performance as analytics
+from core.services.analytics import reports
 from core.services.imports import linkedin_export
 from core.tests.factories import EXPORTED, _post, as_owner, content_file, make_account
 
@@ -22,12 +23,44 @@ class AnalyticsWithImportedPostsTests(TestCase):
     def test_heatmap_excludes_date_only_posts_and_weekday_groups_include_them(self):
         posts = analytics.load_posts(self.acc.id)
         self.assertEqual(analytics.main_checkpoint(posts), "7d")
-        hm = analytics.heatmap(posts, "7d", "impressions", None)
+        hm = reports.heatmap(posts, "7d", "impressions", None)
         self.assertEqual(sum(c["posts"] for c in hm["cells"]), 0)
         self.assertEqual(hm["posts_without_time"], 7)
-        days = analytics.groups(posts, "7d", "weekday")
+        days = reports.groups(posts, "7d", "weekday")
         self.assertEqual(sum(g["posts"] for g in days), 7)
         self.assertEqual(days[0]["key"], "Monday")  # in week order
+
+    def test_every_summary_and_suggestion_runs_on_a_full_history(self):
+        """Every report, the rule-based suggestions and Claude's context over varied posts (times, formats, topics,
+        CTAs, clicks), so a broken helper anywhere in them fails here rather than on the live site."""
+        from datetime import datetime, timedelta, timezone
+
+        from core.services.ai import ideas
+        from core.services.analytics import suggestions
+
+        start = datetime(2026, 6, 1, 6, tzinfo=timezone.utc)
+        for i in range(36):
+            p = Post.objects.create(
+                account=self.acc, published_at=start + timedelta(days=i * 3, hours=i % 5), time_known=True,
+                format=["text", "image", "carousel", "video"][i % 4], topic=["ERP", "LMS", "AI"][i % 3],
+                cta=["Comment ERP", "Book a demo", None][i % 3], hashtags=["#uae"], caption=f"Post {i}",
+            )
+            Snapshot.objects.create(post=p, checkpoint="7d", captured_at=p.published_at + timedelta(days=7),
+                                    impressions=200 + 37 * i, clicks=3 + i % 7, reactions=10 + i % 9, comments=i % 4, reposts=i % 2)
+        posts = analytics.load_posts(self.acc.id)
+        cp = analytics.main_checkpoint(posts)
+        reports.overview(posts, cp)
+        reports.rankings(posts, cp, "impressions", 5)
+        reports.format_comparison(posts, cp)
+        reports.heatmap(posts, cp, "impressions", None)
+        reports.best_slots(posts, cp)
+        reports.consistency(posts, cp)
+        reports.due_snapshots(posts)
+        reports.classifications(posts, cp, "impressions")
+        for by in ("topic", "cta", "weekday", "format", "hashtag"):
+            self.assertTrue(reports.groups(posts, cp, by))
+        self.assertTrue(suggestions.build(posts)["suggestions"])
+        self.assertTrue(ideas.build_context(self.acc))
 
     def test_api_import_and_edit_confirms_topic(self):
         client = APIClient()

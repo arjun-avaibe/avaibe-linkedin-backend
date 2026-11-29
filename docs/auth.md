@@ -5,7 +5,7 @@ How people sign in, how companies are kept apart, and how the tables relate.
 - Models: `core/models/{users,companies,auth_tokens,base}.py`
 - Logic: `core/services/auth/` (no HTTP), `core/services/settings_store.py`
 - HTTP: `core/auth/` (authentication, permissions, cookies), `core/api/views/{auth,team,companies,settings}.py`
-- Tests: `core/tests/test_auth.py`, `core/tests/test_company_settings.py`
+- Tests: `core/tests/test_auth_*.py` (roles, sign-in, sign-up, invitations, password reset, account deletion; shared set-up in `auth_base.py`), `core/tests/test_company_settings.py`
 - Migrations: `0022` to `0038` (listed at the end)
 
 **Two roles per company.** Each company has exactly one **super admin** (`companies.super_admin_id`, shown as "Owner" in

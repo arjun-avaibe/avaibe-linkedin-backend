@@ -11,6 +11,7 @@ from core.models import Post, PostAudience, Snapshot
 from core.schemas.posts import PostAudienceIn, PostIn, SnapshotIn
 from core.serializers import post_out, snapshot_out
 from core.services.analytics import performance as analytics
+from core.services.analytics import reports
 
 CHECKPOINT_Q = list(CHECKPOINT_HOURS) + ["latest"]
 
@@ -64,7 +65,7 @@ def posts(request):
     out = []
     for aid in ids:
         items = analytics.load_posts(aid)
-        labels = analytics.classifications(items, checkpoint, metric)
+        labels = reports.classifications(items, checkpoint, metric)
         for p in items:
             if fmt and p.format != fmt:
                 continue

@@ -35,8 +35,9 @@ core/
   services/                 Business logic: everything the app *does*
     auth/                   Passwords, tokens, sign-in, sign-up, invitations, companies, team, Microsoft sign-in,
                             account deletion, emails, limits on attempts (see docs/auth.md)
-    analytics/              Performance, timing model, segments, similar posts, rule-based suggestions,
-                            metrics.py (engagements, rates, audience shares)
+    analytics/              performance.py (posts as rows, classification), reports.py (overview, formats, best
+                            times, groups, consistency), metrics.py (engagements, rates, audience shares), timing
+                            model, segments, similar posts, rule-based suggestions
     ai/                     Claude features: ideas, trends, post assistant, chat, compare, usage, shared context
     imports/                LinkedIn export files, CSV import, Excel plan import
     planner.py              The publishing queue: approve, withdraw, files, Mark as posted

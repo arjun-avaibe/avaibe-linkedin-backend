@@ -10,6 +10,7 @@ from core.common.timeutil import now_utc, to_uae
 from core.models import Account
 from core.services import settings_store
 from core.services.analytics import performance as a
+from core.services.analytics import reports
 
 
 def _round(v, nd=3):
@@ -36,11 +37,11 @@ def post_context(account: Account) -> str:
         "checkpoint": cp,
         "topics_by_median_impressions": [
             {"topic": g["key"], "posts": g["posts"], "median_impressions": _round(g["median_impressions"])}
-            for g in a.groups(posts, cp, "topic")[:6]
+            for g in reports.groups(posts, cp, "topic")[:6]
         ],
         "formats": [
             {"format": f["format"], "posts": f["posts"], "median_impressions": _round(f["median_impressions"])}
-            for f in a.format_comparison(posts, cp)
+            for f in reports.format_comparison(posts, cp)
             if f["posts"]
         ],
     }
