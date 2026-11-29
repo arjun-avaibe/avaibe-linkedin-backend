@@ -1,29 +1,27 @@
-"""Request bodies for leads."""
+"""Leads (core/api/views/leads.py). Older leads may keep a founder source; new ones can't
+(core.constants.leads.FOUNDER_SOURCES, checked in core/services/leads.py)."""
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-Source = Literal["company_post", "founder_post", "company_page", "founder_profile", "website", "referral", "event", "other"]
+from core.schemas.fields import LeadSource, LeadStage
 
-Stage = Literal["new", "talking", "proposal", "won", "lost"]
 
 class LeadIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     account_id: int
     received_on: date
-    source: Source
+    source: LeadSource
     post_id: int | None = None
-    via_account_id: int | None = None
     company: str = Field(min_length=1, max_length=200)
     industry: str | None = Field(default=None, max_length=120)
     in_uae: bool | None = None
     role: str | None = Field(default=None, max_length=120)
     decision_maker: bool | None = None
     service: str | None = Field(default=None, max_length=120)
-    stage: Stage = "new"
+    stage: LeadStage = "new"
     value_aed: Decimal | None = Field(default=None, ge=0, le=Decimal("999999999999"))
     closed_on: date | None = None
     notes: str | None = Field(default=None, max_length=2000)

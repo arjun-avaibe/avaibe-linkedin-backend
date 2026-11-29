@@ -1,15 +1,14 @@
 """Company knowledge base: chunking, files, search, editing and who may change it."""
 
 import io
-from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from core.models import Account, Company, KnowledgeChunk, KnowledgeSource
+from core.models import Account, Company, KnowledgeChunk, KnowledgeSource, User
 from core.services import knowledge
-from core.tests.factories import as_owner, sign_in
+from core.tests.factories import sign_in
 
 FAQ = """# Services
 
@@ -65,10 +64,9 @@ class KnowledgeApiTests(TestCase):
     def setUp(self):
         self.company = Company.objects.get_or_create(slug="avaibe", defaults={"name": "AVAIBE"})[0]
         self.acc = Account.objects.create(name="AVAIBE", kind="company", company=self.company)
-        self.client = APIClient()
-        self.local = as_owner(self.company)
-        self.local.__enter__()
-        self.addCleanup(self.local.__exit__, None, None, None)
+        owner = User.objects.create_user("owner@avaibe.test", company=self.company)
+        Company.objects.filter(id=self.company.id).update(super_admin=owner)
+        self.client = sign_in(APIClient(), owner)
 
     def test_add_search_edit_delete(self):
         r = self.client.post("/api/knowledge", {"title": "About AVAIBE", "content": FAQ}, format="json")
@@ -96,23 +94,10 @@ class KnowledgeApiTests(TestCase):
         self.assertEqual((r.json()["title"], r.json()["kind"], r.json()["file_name"]), ("services", "file", "services.md"))
 
     def test_admins_add_knowledge_too(self):
-        from core.models import User
-
         admin = User.objects.create_user("a@example.com", company=self.company)
-        with mock.patch("core.auth.authentication.user_from_token", side_effect=lambda t: self._real(t)):
-            c = sign_in(APIClient(), admin)
-            self.assertEqual(c.get(f"/api/knowledge?account_id={self.acc.id}").status_code, 200)
-            self.assertEqual(c.post("/api/knowledge", {"title": "a", "content": "b"}, format="json").status_code, 201)
-
-    @staticmethod
-    def _real(token):
-        """The real token check (as_owner replaces it for the rest of this class)."""
-        from core.auth.authentication import CurrentUser
-        from core.services.auth import tokens
-
-        user_id, sid = tokens.read_access(token)
-        session = tokens.active_session(user_id, sid)
-        return CurrentUser.from_user(session.user, str(session.id)) if session else None
+        c = sign_in(APIClient(), admin)
+        self.assertEqual(c.get(f"/api/knowledge?account_id={self.acc.id}").status_code, 200)
+        self.assertEqual(c.post("/api/knowledge", {"title": "a", "content": "b"}, format="json").status_code, 201)
 
     def test_applies_to_keeps_pages_apart(self):
         other = Account.objects.create(name="Sister brand", kind="company", company=self.company)
@@ -132,18 +117,15 @@ class KnowledgeApiTests(TestCase):
         self.assertEqual({h["source_title"] for h in hits}, {"Company-wide"})
 
     def test_another_company_cannot_see_or_change_it(self):
-        from core.models import User
-
         other = Account.objects.create(name="Sister brand", kind="company", company=self.company)
         own = KnowledgeSource.objects.create(title="Sister only", content="x", chars=1, company=self.company)
         own.accounts.set([other])
         stranger = User.objects.create_user("s@elsewhere.test", company=Company.objects.create(name="Elsewhere", slug="elsewhere"))
-        with mock.patch("core.auth.authentication.user_from_token", side_effect=lambda t: self._real(t)):
-            c = sign_in(APIClient(), stranger)
-            self.assertEqual(c.get(f"/api/knowledge/{own.id}").status_code, 404)
-            self.assertEqual(c.delete(f"/api/knowledge/{own.id}").status_code, 404)
-            r = c.post("/api/knowledge", {"title": "a", "content": "b", "account_ids": [other.id]}, format="json")
-            self.assertEqual(r.status_code, 404)
+        c = sign_in(APIClient(), stranger)
+        self.assertEqual(c.get(f"/api/knowledge/{own.id}").status_code, 404)
+        self.assertEqual(c.delete(f"/api/knowledge/{own.id}").status_code, 404)
+        r = c.post("/api/knowledge", {"title": "a", "content": "b", "account_ids": [other.id]}, format="json")
+        self.assertEqual(r.status_code, 404)
 
 
 class KnowledgeCompanyTests(TestCase):
@@ -160,8 +142,6 @@ class KnowledgeCompanyTests(TestCase):
         self.assertIn("hardware", knowledge.context_block("LMS", acc_b.id))
         with self.assertRaises(knowledge.KnowledgeError):  # can't point A's source at B's account
             knowledge.add_source("Mixed", "text", None, a.id, account_ids=[acc_b.id])
-
-        from core.models import User
 
         admin_b = User.objects.create_user("admin@b.example", company=b)
         c = sign_in(APIClient(), admin_b)

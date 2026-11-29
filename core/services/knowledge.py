@@ -21,7 +21,6 @@ MAX_BYTES = 5 * 1024 * 1024
 MAX_CHARS = 200_000
 CHUNK_TARGET = 900  # characters; small enough to be specific, big enough to keep a thought together
 CHUNK_MAX = 1400
-FILE_TYPES = (".txt", ".md", ".pdf", ".docx")
 
 
 class KnowledgeError(Exception):
@@ -180,7 +179,7 @@ def _same_company(company_id: int | None, account_ids: list[int] | None) -> None
 
 
 def add_source(
-    title: str, content: str, user_email: str | None, company_id: int | None,
+    title: str, content: str, user_id: int | None, company_id: int | None,
     file_name: str | None = None, account_ids: list[int] | None = None,
 ) -> KnowledgeSource:
     title, content = _validate(title, content)
@@ -188,18 +187,18 @@ def add_source(
     with transaction.atomic():
         s = KnowledgeSource.objects.create(
             company_id=company_id, title=title, kind="file" if file_name else "text", file_name=file_name, content=content, chars=len(content),
-            created_by=user_email, updated_by=user_email,
+            created_by_id=user_id, updated_by_id=user_id,
         )
         s.accounts.set(account_ids or [])
         _rechunk(s)
     return s
 
 
-def update_source(source: KnowledgeSource, title: str, content: str, user_email: str | None, account_ids: list[int] | None = None) -> KnowledgeSource:
+def update_source(source: KnowledgeSource, title: str, content: str, user_id: int | None, account_ids: list[int] | None = None) -> KnowledgeSource:
     title, content = _validate(title, content)
     _same_company(source.company_id, account_ids)
     with transaction.atomic():
-        source.title, source.content, source.chars, source.updated_by = title, content, len(content), user_email
+        source.title, source.content, source.chars, source.updated_by_id = title, content, len(content), user_id
         source.save()
         source.accounts.set(account_ids or [])
         _rechunk(source)

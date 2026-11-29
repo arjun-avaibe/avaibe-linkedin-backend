@@ -1,35 +1,28 @@
-"""Request bodies for tracked posts, their snapshots and audience."""
+"""Tracked posts, their snapshots and audience (core/api/views/posts.py, and the rows of the CSV import)."""
 
-from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
-from core.common.timeutil import from_uae_local
-from core.schemas.common import Dimension, Format, normalise_hashtags
+from core.common.text import normalise_hashtags
+from core.schemas.fields import Dimension, Format, OptionalUaeDateTime, UaeDateTime, optional_text
 
 
 class PostIn(BaseModel):
     account_id: int
-    post_url: str | None = Field(default=None, max_length=500)
-    linkedin_post_id: str | None = Field(default=None, max_length=100)
-    author: str | None = Field(default=None, max_length=200)
-    # A value without a time-zone offset is read as UAE local time.
-    published_at: datetime
+    post_url: optional_text(500) = None
+    linkedin_post_id: optional_text(100) = None
+    author: optional_text(200) = None
+    published_at: UaeDateTime
     # None = keep what is stored (a new post: True). False = only the date is known.
     time_known: bool | None = None
     format: Format
-    topic: str | None = Field(default=None, max_length=200)
-    industry: str | None = Field(default=None, max_length=200)
+    topic: optional_text(200) = None
+    industry: optional_text(200) = None
     keywords: list[str] = []
-    cta: str | None = Field(default=None, max_length=300)
+    cta: optional_text(300) = None
     hashtags: list[str] = []
     caption: str | None = None
     notes: str | None = None
-
-    @field_validator("published_at")
-    @classmethod
-    def _uae_default(cls, v: datetime) -> datetime:
-        return from_uae_local(v)
 
     @field_validator("hashtags")
     @classmethod
@@ -41,17 +34,9 @@ class PostIn(BaseModel):
     def _keywords(cls, v: list[str]) -> list[str]:
         return [k.strip() for k in v if k.strip()]
 
-    @field_validator("post_url", "linkedin_post_id", "author", "topic", "industry", "cta")
-    @classmethod
-    def _blank_to_none(cls, v: str | None) -> str | None:
-        if v is None:
-            return None
-        v = v.strip()
-        return v or None
 
 class SnapshotIn(BaseModel):
-    # Defaults to "now" when omitted
-    captured_at: datetime | None = None
+    captured_at: OptionalUaeDateTime = None  # now when omitted
     impressions: int | None = Field(default=None, ge=0)
     members_reached: int | None = Field(default=None, ge=0)
     clicks: int | None = Field(default=None, ge=0)
@@ -65,11 +50,6 @@ class SnapshotIn(BaseModel):
     followers_gained: int | None = Field(default=None, ge=0)
     notes: str | None = None
 
-    @field_validator("captured_at")
-    @classmethod
-    def _uae_default(cls, v: datetime | None) -> datetime | None:
-        return from_uae_local(v) if v else None
-
 class AudienceRowIn(BaseModel):
     dimension: Dimension
     value: str = Field(min_length=1, max_length=200)
@@ -81,24 +61,5 @@ class AudienceRowIn(BaseModel):
         return v.strip()
 
 class PostAudienceIn(BaseModel):
-    captured_at: datetime | None = None  # defaults to now; naive = UAE time
+    captured_at: OptionalUaeDateTime = None  # now when omitted
     rows: list[AudienceRowIn]
-
-    @field_validator("captured_at")
-    @classmethod
-    def _uae_default(cls, v: datetime | None) -> datetime | None:
-        return from_uae_local(v) if v else None
-
-METRIC_FIELDS = [
-    "impressions",
-    "members_reached",
-    "clicks",
-    "reactions",
-    "comments",
-    "reposts",
-    "video_views",
-    "poll_votes",
-    "newsletter_views",
-    "newsletter_subscribers",
-    "followers_gained",
-]

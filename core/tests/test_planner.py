@@ -1,4 +1,4 @@
-"""Publishing queue: planned post formats, publishing, and the Excel plan import."""
+"""Publishing queue: planned post formats, approval, Mark as posted, and the Excel plan import."""
 
 import io
 
@@ -6,35 +6,30 @@ import openpyxl
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from core.models import Account, Post
-from core.tests.factories import as_owner
+from core.models import Post
+from core.tests.factories import as_owner, make_account
 
 
 class PlannedFormatTests(TestCase):
-    """Publishing queue by format: hand-posted formats are never auto-published, and Mark as posted starts tracking."""
+    """Publishing queue by format: posts are approved here, posted on LinkedIn by hand, and Mark as posted starts tracking."""
 
     def setUp(self):
-        self.acc = Account.objects.create(name="AVAIBE", kind="company")
+        self.acc = make_account(name="AVAIBE", kind="company")
         self.client = APIClient()
 
     def _create(self, **kw):
         body = {"account_id": self.acc.id, "caption": "Hello #UAE", "goal": "brand", **kw}
         return self.client.post("/api/planner", body, format="json")
 
-    def test_unconnected_account_is_scheduled_by_hand(self):
-        from core.models import PlannedPost
-        from core.services import publishing as publisher
-
+    def test_approved_posts_wait_for_the_team(self):
         with as_owner():
-            r = self._create(scheduled_at="2030-01-01T06:00:00Z").json()  # a text post, but no LinkedIn connection
-            self.assertTrue(r["by_hand"])
-            self.assertFalse(r["manual"])
+            r = self._create(scheduled_at="2030-01-01T06:00:00Z").json()
+            self.assertEqual(r["status"], "draft")
             self.assertEqual(self.client.post(f"/api/planner/{r['id']}/approve").json()["status"], "approved")
-            PlannedPost.objects.filter(id=r["id"]).update(scheduled_at="2026-01-01T00:00:00Z")
-            publisher.run_due()  # due, but the app can't post it: left for the team, not failed or missed
-            self.assertEqual(PlannedPost.objects.get(id=r["id"]).status, "approved")
+            self.assertEqual(self.client.post(f"/api/planner/{r['id']}/unapprove").json()["status"], "draft")
+            self.assertNotIn("by_hand", r)  # every post is posted by hand: no per-post flag
 
-    def test_publish_now_works_after_the_planned_time_passed(self):
+    def test_approving_for_now_works_after_the_planned_time_passed(self):
         from core.models import PlannedPost
 
         with as_owner():
@@ -71,9 +66,6 @@ class PlannedFormatTests(TestCase):
             self.assertEqual(self._create(format="carousel", details={"carousel_accent": "blue"}).status_code, 422)
 
     def test_formats_details_and_mark_posted(self):
-        from core.models import PlannedPost
-        from core.services import publishing as publisher
-
         with as_owner():
             # Poll needs a question and 2-4 options of up to 30 characters
             self.assertEqual(self._create(format="poll", details={"question": "Which?"}).status_code, 422)
@@ -83,14 +75,10 @@ class PlannedFormatTests(TestCase):
             self.assertEqual(r.status_code, 201, r.content)
             poll = r.json()
             self.assertEqual(poll["details"], {"question": "Which?", "options": ["ERP", "CRM"], "duration": "1w"})  # other formats' fields dropped
-            self.assertTrue(poll["manual"])
 
-            # Approved + scheduled in the past: the scheduler must not touch a hand-posted format
+            # Mark as posted needs approval first
+            self.assertEqual(self.client.post(f"/api/planner/{poll['id']}/mark-posted", {"post_url": "https://www.linkedin.com/feed/update/urn:li:activity:7526958329584267264"}, format="json").status_code, 409)
             self.client.post(f"/api/planner/{poll['id']}/approve")
-            PlannedPost.objects.filter(id=poll["id"]).update(scheduled_at="2026-01-01T00:00:00Z")
-            publisher.run_due()
-            self.assertEqual(PlannedPost.objects.get(id=poll["id"]).status, "approved")
-            self.assertEqual(self.client.post(f"/api/planner/{poll['id']}/publish").status_code, 409)
 
             # Mark as posted: bad link refused, good link creates a tracked poll
             self.assertEqual(self.client.post(f"/api/planner/{poll['id']}/mark-posted", {"post_url": "https://example.com/x"}, format="json").status_code, 400)
@@ -119,7 +107,7 @@ class PlanImportTests(TestCase):
     """Planning posts from the Excel template: check first, save only ready rows, never twice."""
 
     def setUp(self):
-        self.acc = Account.objects.create(name="AVAIBE", kind="company")
+        self.acc = make_account(name="AVAIBE", kind="company")
         self.client = APIClient()
 
     def _file(self, rows):
@@ -149,7 +137,7 @@ class PlanImportTests(TestCase):
         rows = [
             ["2030-01-05", "10:30", "Text", "Sales", "VAT season #ERP", "ERP & CRM"],
             ["2030-01-06", "", "Text", "Sales", "No time given"],
-            ["", "", "Poll", "Engagement", "Vote!", None, None, None, None, None, None, "Best day?", "Mon; Tue; Wed", "3 days"],
+            ["", "", "Poll", "Engagement", "Vote!", None, None, None, None, None, "Best day?", "Mon; Tue; Wed", "3 days"],
             ["", "", "Image", "", "No goal"],
         ]
         with as_owner():

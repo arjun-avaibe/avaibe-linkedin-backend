@@ -1,13 +1,13 @@
-"""Creating companies (through "Create an account") and changing a company's own details (its super admin; the
-views check that)."""
+"""Creating a company (sign-up page 2, or "Add company" in the app) and changing its details (its super admin; the
+views check that). Pausing a company is platform upkeep, done by staff in the database screens (/admin)."""
 
 from django.db import transaction
 from django.utils.text import slugify
 
+from core.constants.accounts import SHOWN_KINDS
 from core.models import Account, Company, User
 from core.services.auth import AuthError
 from core.services.auth.audit import stamp
-from core.services.auth.tokens import revoke_user_sessions
 
 FIELDS = ("name", "website", "country", "industry")
 
@@ -47,24 +47,15 @@ def create_for(user: User, data: dict) -> Company:
 
 
 def update(c: Company, data: dict, actor_id: int | None) -> Company:
-    data = {k: v for k, v in data.items() if v is not None or k in ("website", "industry", "default_account_id")}
-    if data.get("name"):
-        data["name"] = " ".join(data["name"].split())
+    """data: the fields that were sent (website and industry may be cleared with None)."""
+    data = {k: v for k, v in data.items() if v is not None or k in ("website", "industry")}
     for k in FIELDS:
         if k in data:
             setattr(c, k, data[k])
     if "default_account_id" in data:
-        acc_id = data["default_account_id"]
-        if acc_id is not None and not Account.objects.filter(id=acc_id, company=c).exists():
-            raise AuthError("bad_account", "This account does not belong to the company", status=404)
-        c.default_account_id = acc_id
-    deactivating = "is_active" in data and c.is_active and not data["is_active"]
-    if "is_active" in data:
-        c.is_active = data["is_active"]
+        if not Account.objects.filter(id=data["default_account_id"], company=c, kind__in=SHOWN_KINDS).exists():
+            raise AuthError("bad_account", "Account not found", status=404)
+        c.default_account_id = data["default_account_id"]
     stamp(c, actor_id)
-    with transaction.atomic():
-        c.save()
-        if deactivating:
-            for uid in c.users.values_list("id", flat=True):
-                revoke_user_sessions(uid, "user_disabled")
+    c.save()
     return c

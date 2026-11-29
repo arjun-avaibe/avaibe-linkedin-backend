@@ -112,7 +112,7 @@ def build_context(account: Account) -> dict:
     )
     follower_mix = None
     if latest_followers:
-        from core.serializers import page_audience_shares
+        from core.services.analytics.metrics import page_audience_shares
 
         rows = list(PageAudience.objects.filter(account=account, audience="followers", as_of=latest_followers))
         follower_mix = {"as_of": latest_followers.isoformat(), "total": rows[0].total, **page_audience_shares(rows)}
@@ -188,7 +188,7 @@ def running(account: Account) -> AIRun | None:
     """An idea run in progress for this account (ignoring ones left behind by a crash)."""
     return AIRun.objects.filter(account=account, kind="ideas", status="running", created_at__gte=now_utc() - RUNNING_STALE).first()
 
-def generate_ideas(account: Account, focus: str | None, user_email: str | None) -> AIRun:
+def generate_ideas(account: Account, focus: str | None, user_id: int | None) -> AIRun:
     if not claude.configured():
         raise claude.not_configured()
 
@@ -203,7 +203,7 @@ def generate_ideas(account: Account, focus: str | None, user_email: str | None) 
                 f"The limit of {DAILY_RUN_LIMIT} idea runs per account in 24 hours has been reached. "
                 "This protects the budget; please try again later."
             )
-        run = AIRun.objects.create(account=account, kind="ideas", focus=focus, status="running", model=CLAUDE_MODEL, created_by=user_email)
+        run = AIRun.objects.create(account=account, kind="ideas", focus=focus, status="running", model=CLAUDE_MODEL, created_by_id=user_id)
 
     try:
         prompt = build_prompt(account, focus)

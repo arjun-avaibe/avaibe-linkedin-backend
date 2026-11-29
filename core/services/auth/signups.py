@@ -79,11 +79,6 @@ def _usable(row: SignupRequest | None) -> SignupRequest:
     return row
 
 
-def find(raw: str) -> SignupRequest:
-    """The sign-up a confirmation link belongs to, if it can still be used."""
-    return _usable(SignupRequest.objects.filter(token_hash=tokens.hash_token(raw or "")).first())
-
-
 def confirm(raw: str, user_agent: str = "") -> tokens.Issued:
     """Create the person from a confirmed sign-up (no company yet), then sign them in."""
     with transaction.atomic():
@@ -94,7 +89,6 @@ def confirm(raw: str, user_agent: str = "") -> tokens.Issued:
             with transaction.atomic():
                 user = User(
                     email=row.email,
-                    name=f"{row.first_name} {row.last_name}".strip(),
                     first_name=row.first_name,
                     last_name=row.last_name,
                     date_of_birth=row.date_of_birth,
@@ -107,12 +101,15 @@ def confirm(raw: str, user_agent: str = "") -> tokens.Issued:
                 User.objects.filter(id=user.id).update(created_by_id=user.id, updated_by_id=user.id)  # they made it themselves
         except IntegrityError as e:  # the same email was registered at the same moment
             raise AuthError("exists", "An account with this email already exists. Sign in to continue.", status=409) from e
+        # The details now live on the user: the request keeps only what tells a second click "already confirmed"
         row.confirmed_at, row.user = now_utc(), user
-        row.save(update_fields=["confirmed_at", "user"])
+        row.password_hash, row.first_name, row.last_name = "", "", ""
+        row.date_of_birth, row.gender, row.gender_custom, row.phone = None, "", "", ""
+        row.save()
         SignupRequest.objects.filter(email=row.email, confirmed_at__isnull=True).exclude(id=row.id).delete()
     return tokens.start_session(user, "password", user_agent)
 
 
 def tidy() -> None:
-    """Delete unconfirmed sign-ups that expired over a day ago (they hold a password hash, so don't keep them)."""
-    SignupRequest.objects.filter(confirmed_at__isnull=True, expires_at__lt=now_utc() - timedelta(days=1)).delete()
+    """Delete sign-ups whose link expired over a day ago, confirmed or not (an unconfirmed one holds a password hash)."""
+    SignupRequest.objects.filter(expires_at__lt=now_utc() - timedelta(days=1)).delete()

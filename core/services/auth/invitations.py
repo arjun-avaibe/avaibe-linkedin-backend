@@ -2,7 +2,7 @@
 
 A company's super admin invites admins. The invitation link carries a random
 token (shown once, to the person who invited); only its SHA-256 hash is stored. Opening the link lets the invited
-person choose a name and password, which creates their user. Signing in with Microsoft with the invited email
+person enter their details and a password, which creates their user. Signing in with Microsoft with the invited email
 accepts it too. A new invitation for the same email replaces any earlier pending one.
 """
 
@@ -71,11 +71,9 @@ def find(raw: str) -> Invitation:
     return inv
 
 
-def _create_user(inv: Invitation, details: dict, password: str | None, name: str | None = None) -> User:
-    full = f"{details.get('first_name', '')} {details.get('last_name', '')}".strip()
+def _create_user(inv: Invitation, details: dict, password: str | None) -> User:
     user = User(
         email=inv.email,
-        name=full or (name or "").strip() or None,
         **details,
         company=inv.company,
         created_by_id=inv.invited_by_id,
@@ -131,7 +129,7 @@ def accept_signed_in(user: User, invitation_id: int) -> User:
     return user
 
 
-def accept_for_microsoft(email: str, name: str | None) -> User | None:
+def accept_for_microsoft(email: str, first_name: str, last_name: str) -> User | None:
     """Microsoft sign-in by someone with a pending invitation: accept it (no password). None if not invited."""
     inv = (
         Invitation.objects.select_related("company")
@@ -142,4 +140,4 @@ def accept_for_microsoft(email: str, name: str | None) -> User | None:
     if inv is None or not inv.company.is_active:
         return None
     with transaction.atomic():
-        return _create_user(inv, {}, None, name=name)
+        return _create_user(inv, {"first_name": first_name, "last_name": last_name}, None)

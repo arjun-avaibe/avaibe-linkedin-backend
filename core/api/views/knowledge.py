@@ -34,8 +34,8 @@ def _out(s: KnowledgeSource, chunks: int | None = None, full: bool = False) -> d
         "chars": s.chars,
         "chunks": chunks if chunks is not None else s.chunk_items.count(),
         "account_ids": sorted(a.id for a in s.accounts.all()),
-        "created_by": s.created_by,
-        "updated_by": s.updated_by,
+        "created_by": s.created_by.email if s.created_by_id else None,
+        "updated_by": s.updated_by.email if s.updated_by_id else None,
         "created_at": as_utc(s.created_at).isoformat(),
         "updated_at": as_utc(s.updated_at).isoformat(),
     }
@@ -43,10 +43,6 @@ def _out(s: KnowledgeSource, chunks: int | None = None, full: bool = False) -> d
         out["content"] = s.content
         out["sections"] = knowledge.section_count(s.content)
     return out
-
-
-def _email(user) -> str | None:
-    return user.email
 
 
 def _check_targets(user, account_ids: list[int]) -> list[int]:
@@ -110,11 +106,11 @@ def sources(request):
             text = knowledge.read_file(upload.name, upload.read())
             title = (request.data.get("title") or "").strip() or upload.name.rsplit(".", 1)[0]
             company = _company(user, int_param(request, "account_id"))
-            s = knowledge.add_source(title, text, _email(user), company, file_name=upload.name, account_ids=ids)
+            s = knowledge.add_source(title, text, user.id, company, file_name=upload.name, account_ids=ids)
         else:
             body = parse(KnowledgeIn, request.data)
             company = _company(user, int_param(request, "account_id"))
-            s = knowledge.add_source(body.title, body.content, _email(user), company, account_ids=_check_targets(user, body.account_ids))
+            s = knowledge.add_source(body.title, body.content, user.id, company, account_ids=_check_targets(user, body.account_ids))
     except knowledge.KnowledgeError as e:
         fail(400, str(e))
     return Response(_out(s, full=True), status=201)
@@ -131,7 +127,7 @@ def source_detail(request, source_id: int):
         return Response(status=NO_CONTENT)
     body = parse(KnowledgeIn, request.data)
     try:
-        s = knowledge.update_source(s, body.title, body.content, _email(user), account_ids=_check_targets(user, body.account_ids))
+        s = knowledge.update_source(s, body.title, body.content, user.id, account_ids=_check_targets(user, body.account_ids))
     except knowledge.KnowledgeError as e:
         fail(400, str(e))
     return Response(_out(s, full=True))

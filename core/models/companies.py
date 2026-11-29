@@ -24,7 +24,7 @@ class Company(Audited):
     super_admin = models.OneToOneField(
         "core.User", on_delete=models.PROTECT, null=True, blank=True, related_name="+", db_column="super_admin_id"
     )
-    # The account people without "can switch accounts" are limited to
+    # The LinkedIn page the app opens on for everyone in the company (Settings → General)
     default_account = models.ForeignKey(
         "core.Account", on_delete=models.SET_NULL, null=True, blank=True, related_name="+", db_column="default_account_id"
     )

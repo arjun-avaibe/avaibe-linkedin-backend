@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from core.common.timeutil import now_utc
 from core.conf import CLAUDE_MODEL
+from core.constants.ai import POST_CHAT_MAX_MESSAGES
 from core.integrations import claude
 from core.models import Account, AIRun
 from core.services import knowledge
@@ -15,7 +16,6 @@ from core.services.ai.post_assist import attachment_block
 
 POST_CHAT_DAILY_LIMIT = 80  # messages per account per rolling 24 hours
 
-POST_CHAT_MAX_MESSAGES = 20  # per session; then start a new one (keeps each request small)
 
 class ChatQuestion(BaseModel):
     question: str = Field(description="One short, specific question for the team")
@@ -120,7 +120,7 @@ def post_chat(
     account: Account,
     draft: dict,
     history: list[dict],
-    user_email: str | None,
+    user_id: int | None,
     attachment: dict | None = None,
     web_search: bool = False,
 ) -> AIRun:
@@ -134,7 +134,7 @@ def post_chat(
         raise claude.AIError("Enter a message.")
     if post_chat_messages_today(account) >= POST_CHAT_DAILY_LIMIT:
         raise claude.AIError(f"Daily limit reached: {POST_CHAT_DAILY_LIMIT} AI chat messages per account in 24 hours.")
-    run = AIRun.objects.create(account=account, kind="post_chat", status="running", model=CLAUDE_MODEL, created_by=user_email)
+    run = AIRun.objects.create(account=account, kind="post_chat", status="running", model=CLAUDE_MODEL, created_by_id=user_id)
     brief, sources, searches = None, [], 0
     rin = rout = 0
     try:

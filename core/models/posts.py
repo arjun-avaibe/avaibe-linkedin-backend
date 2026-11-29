@@ -2,8 +2,8 @@
 
 from django.db import models
 
+from core.constants.posts import CHECKPOINT_HOURS, FORMATS, GOALS
 from core.models.accounts import Account
-from core.models.choices import CHECKPOINT_CHOICES, FORMAT_CHOICES
 
 
 class Post(models.Model):
@@ -19,9 +19,9 @@ class Post(models.Model):
     time_known = models.BooleanField(default=True)
     # Audience: True = targeted to a subset (location, seniority…), False = all followers, None = unknown (manual/export)
     targeted = models.BooleanField(null=True, blank=True)
-    format = models.CharField(max_length=20, choices=FORMAT_CHOICES, db_index=True)
+    format = models.CharField(max_length=20, choices=[(f, f) for f in FORMATS], db_index=True)
     # What the post aims for (chosen on Create post); empty for posts from before, imports and hand-added posts
-    goal = models.CharField(max_length=20, choices=[("brand", "Brand awareness"), ("sales", "Sales"), ("engagement", "Engagement")], null=True, blank=True, db_index=True)
+    goal = models.CharField(max_length=20, choices=list(GOALS.items()), null=True, blank=True, db_index=True)
     topic = models.CharField(max_length=200, null=True, blank=True)
     # True when the topic was guessed from the caption on import and nobody has confirmed it yet
     topic_suggested = models.BooleanField(default=False)
@@ -50,7 +50,7 @@ class Snapshot(models.Model):
     """Performance of one post at one checkpoint. Metrics are nullable: "not recorded" is not zero."""
 
     post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name="snapshot_items")
-    checkpoint = models.CharField(max_length=4, choices=CHECKPOINT_CHOICES)
+    checkpoint = models.CharField(max_length=4, choices=[(c, c) for c in CHECKPOINT_HOURS])
     captured_at = models.DateTimeField()
 
     impressions = models.IntegerField(null=True, blank=True)
@@ -117,7 +117,7 @@ def next_post_ref() -> str:
 
 
 def assign_missing_refs() -> int:
-    """Give an ID to every post that has none (rows added in bulk, e.g. by import_legacy). Oldest first."""
+    """Give an ID to every post that has none (rows added in bulk, e.g. by an import). Oldest first."""
     from core.models.publishing import (
         PlannedPost,  # here, not at the top: publishing imports this module
     )

@@ -3,8 +3,8 @@
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.db import models
 
+from core.constants.people import GENDERS
 from core.models.base import Audited
-from core.models.choices import GENDER_CHOICES
 
 
 class UserManager(BaseUserManager):
@@ -34,7 +34,7 @@ class User(AbstractBaseUser, Audited):
     - Role: "superadmin" for the one person companies.super_admin_id points at, "admin" for everyone else in the
       company, and None without a company. It is not stored here, so there can never be two super admins or a
       mismatch (see `role`).
-    - name: the display name used across the app ("First Last"); first_name / last_name keep the parts.
+    - first_name / last_name: the name, stored once. `name` joins them for display.
     - date_of_birth, gender, phone: personal details from sign-up. The phone is stored in international format
       (+9715...) and is not verified; the email is (by the confirmation link).
     - password: Django's hasher field. Argon2id one-way hash with a per-user random salt (see PASSWORD_HASHERS);
@@ -46,11 +46,10 @@ class User(AbstractBaseUser, Audited):
     """
 
     email = models.EmailField(max_length=320, unique=True)
-    name = models.CharField(max_length=200, null=True, blank=True)
     first_name = models.CharField(max_length=100, blank=True, default="")
     last_name = models.CharField(max_length=100, blank=True, default="")
     date_of_birth = models.DateField(null=True, blank=True)
-    gender = models.CharField(max_length=20, choices=GENDER_CHOICES, blank=True, default="")
+    gender = models.CharField(max_length=20, choices=[(g, g.capitalize()) for g in GENDERS], blank=True, default="")
     gender_custom = models.CharField(max_length=50, blank=True, default="")  # when gender = "custom"
     phone = models.CharField(max_length=20, blank=True, default="")  # E.164, e.g. +971501234567
     company = models.ForeignKey(
@@ -70,6 +69,11 @@ class User(AbstractBaseUser, Audited):
 
     def __str__(self) -> str:
         return self.name or self.email
+
+    @property
+    def name(self) -> str:
+        """The display name, "First Last" ("" when neither is known, e.g. invited and not signed in yet)."""
+        return f"{self.first_name} {self.last_name}".strip()
 
     @property
     def role(self) -> str | None:

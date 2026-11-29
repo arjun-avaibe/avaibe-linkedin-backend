@@ -1,5 +1,3 @@
-import os
-
 from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
@@ -16,9 +14,5 @@ urlpatterns = [
 ]
 
 # Local stand-in for LinkedIn's API with dummy data (dev_tools/mock_linkedin). Only when MOCK_LINKEDIN=1, never in production.
-if os.environ.get("MOCK_LINKEDIN") == "1":
+if settings.MOCK_LINKEDIN:
     urlpatterns.append(path("mock-linkedin/", include("dev_tools.mock_linkedin.urls")))
-
-if settings.DEBUG:
-    # Nothing else to serve: the React app runs separately (Vite in development)
-    pass

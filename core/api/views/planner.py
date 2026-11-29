@@ -1,7 +1,6 @@
-"""Publishing queue: draft -> approved -> published (or failed / missed)."""
+"""Publishing queue: draft -> approved -> published. Posts go on LinkedIn by hand, then are marked as posted.
+The rules are in core/services/planner.py."""
 
-import re
-import uuid
 from typing import Any
 
 from django.http import FileResponse
@@ -11,28 +10,12 @@ from rest_framework.response import Response
 from core.api.errors import NO_CONTENT, fail
 from core.api.params import int_param, parse
 from core.auth.permissions import allowed_account_ids, check_account
-from core.common.timeutil import as_utc, now_utc, slot_label, to_uae
+from core.common.timeutil import as_utc, slot_label, to_uae
 from core.conf import UPLOAD_DIR
-from core.models import (
-    AUTO_PUBLISH_FORMATS,
-    PLANNED_FORMATS,
-    Account,
-    LinkedInConnection,
-    PlannedPost,
-    Post,
-)
-from core.schemas.common import normalise_hashtags
+from core.models import PlannedPost
 from core.schemas.planner import MarkPostedIn, PlannedPostIn
-from core.services import publishing as publisher
-
-EDITABLE = {"draft", "approved", "failed", "missed"}  # saving an approved post sends it back for approval
-IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif"}
-MAX_IMAGE_BYTES = 10 * 1024 * 1024
-# Files kept for review before posting by hand: format -> (allowed types, max size, label)
-MEDIA_TYPES = {
-    "carousel": ({"application/pdf": ".pdf"}, 100 * 1024 * 1024, "a PDF up to 100 MB"),
-    "video": ({"video/mp4": ".mp4", "video/quicktime": ".mov"}, 200 * 1024 * 1024, "an MP4 or MOV video up to 200 MB"),
-}
+from core.services import planner
+from core.services.planner import PlannerError
 
 
 def _fields(body: PlannedPostIn) -> dict[str, Any]:
@@ -48,18 +31,12 @@ def _out(p: PlannedPost) -> dict[str, Any]:
         "ref": p.ref,
         "account_id": p.account_id,
         "format": p.format,
-        # Carousel, video, article and poll posts are posted by hand, then marked as posted
-        "manual": p.format not in AUTO_PUBLISH_FORMATS,
-        # Posted by hand: a hand-posted format, or an account the app can't post to (no LinkedIn connection,
-        # e.g. the company page until LinkedIn grants page posting). At its time the team is reminded instead.
-        "by_hand": p.format not in AUTO_PUBLISH_FORMATS or not LinkedInConnection.objects.filter(account_id=p.account_id).exists(),
         "details": p.details or {},
         "has_media": bool(p.media_file),
         "media_name": p.media_name,
         "caption": p.caption,
         "has_image": bool(p.image_file),
         "image_alt": p.image_alt,
-        "visibility": p.visibility,
         "scheduled_at": sched.isoformat() if sched else None,
         "scheduled_at_uae": to_uae(sched).strftime("%Y-%m-%d %H:%M") if sched else None,
         "scheduled_day_uae": to_uae(sched).strftime("%A") if sched else None,
@@ -74,10 +51,6 @@ def _out(p: PlannedPost) -> dict[str, Any]:
         "published_at": as_utc(p.published_at).isoformat() if p.published_at else None,
         "linkedin_urn": p.linkedin_urn,
         "post_id": p.post_id,
-        "error": p.error,
-        # LinkedIn busy: when the next automatic try (approved) or a manual retry (failed) makes sense
-        "retry_at": as_utc(p.retry_at).isoformat() if p.retry_at and as_utc(p.retry_at) > now_utc() else None,
-        "attempts": p.attempts,
     }
 
 
@@ -88,22 +61,12 @@ def _get(planned_id: int, user) -> PlannedPost:
     return p
 
 
-def _reset_retry(p: PlannedPost) -> None:
-    """A human acted: start the busy back-off afresh, but keep a waiting time that hasn't passed yet."""
-    p.attempts = 0
-    if p.retry_at and as_utc(p.retry_at) <= now_utc():
-        p.retry_at = None
-
-
-def _wait_text(p: PlannedPost) -> str:
-    mins = max(1, -(-int((as_utc(p.retry_at) - now_utc()).total_seconds()) // 60))  # round up
-    return f"about {mins} minute{'s' if mins != 1 else ''} (after {to_uae(p.retry_at).strftime('%H:%M')} UAE time)"
-
-
-def _clear_approval(p: PlannedPost) -> None:
-    p.status = "draft"  # any change needs fresh approval
-    p.approved_at = None
-    _reset_retry(p)
+def _do(action, *args) -> Response:
+    """Run a planner step and answer with the post, or with the step's own status and message."""
+    try:
+        return Response(_out(action(*args)))
+    except PlannerError as e:
+        fail(e.status, str(e))
 
 
 @api_view(["GET", "POST"])
@@ -111,22 +74,13 @@ def planned(request):
     user = request.user
     if request.method == "POST":
         body = parse(PlannedPostIn, request.data)
-        if not Account.objects.filter(id=body.account_id).exists():
-            fail(404, "Account not found")
         check_account(user, body.account_id)
         return Response(_out(PlannedPost.objects.create(**_fields(body), status="draft")), status=201)
 
     account_id = int_param(request, "account_id", required=True)
     check_account(user, account_id)
-    rows = list(PlannedPost.objects.filter(account_id=account_id))
-
-    # Upcoming first (by schedule), then unscheduled drafts, then history newest first
-    def key(p: PlannedPost):
-        active = p.status in {"draft", "approved", "publishing", "failed", "missed"}
-        when = as_utc(p.scheduled_at or p.published_at or p.created_at)
-        return (0 if active else 1, when.timestamp() if active else -when.timestamp())
-
-    return Response([_out(p) for p in sorted(rows, key=key)])
+    rows = sorted(PlannedPost.objects.filter(account_id=account_id), key=planner.sort_key)
+    return Response([_out(p) for p in rows])
 
 
 @api_view(["PUT", "DELETE"])
@@ -134,208 +88,48 @@ def planned_detail(request, planned_id: int):
     user = request.user
     p = _get(planned_id, user)
     if request.method == "DELETE":
-        if p.status == "publishing":
-            fail(409, "This post is currently being published")
-        for name in (p.image_file, p.media_file):
-            if name:
-                (UPLOAD_DIR / name).unlink(missing_ok=True)
-        p.delete()
+        planner.delete(p)
         return Response(status=NO_CONTENT)
-
     body = parse(PlannedPostIn, request.data)
     check_account(user, body.account_id)
-    if p.status not in EDITABLE:
-        fail(409, f"Posts with status '{p.status}' cannot be edited.")
-    for k, v in _fields(body).items():
-        setattr(p, k, v)
-    # Files that don't belong to the new format are removed, so they can't be posted by mistake
-    if p.format != "image" and p.image_file:
-        (UPLOAD_DIR / p.image_file).unlink(missing_ok=True)
-        p.image_file = None
-    if p.format not in MEDIA_TYPES and p.media_file:
-        (UPLOAD_DIR / p.media_file).unlink(missing_ok=True)
-        p.media_file = p.media_name = None
-    _clear_approval(p)
-    p.error = None
-    p.save()
-    return Response(_out(p))
+    return _do(planner.update, p, _fields(body))
+
+
+def _file(p: PlannedPost, name: str | None, download_name: str | None = None) -> FileResponse:
+    if not name or not (UPLOAD_DIR / name).exists():
+        fail(404, "File not found")
+    return FileResponse(open(UPLOAD_DIR / name, "rb"), **({"filename": download_name} if download_name else {}))
 
 
 @api_view(["GET", "POST", "DELETE"])
 def planned_image(request, planned_id: int):
-    user = request.user
-    p = _get(planned_id, user)
+    p = _get(planned_id, request.user)
     if request.method == "GET":
-        if not p.image_file or not (UPLOAD_DIR / p.image_file).exists():
-            fail(404, "Image not found")
-        return FileResponse(open(UPLOAD_DIR / p.image_file, "rb"))
-
-    if p.status not in EDITABLE:
-        fail(409, "Withdraw approval before changing the image")
-    if request.method == "DELETE":
-        if p.image_file:
-            (UPLOAD_DIR / p.image_file).unlink(missing_ok=True)
-        p.image_file = None
-        _clear_approval(p)
-        p.save()
-        return Response(_out(p))
-
-    if p.format != "image":
-        fail(400, "Images can only be added to image posts")
-    upload = request.FILES.get("file")
-    if upload is None:
-        fail(422, "Attach an image")
-    ext = IMAGE_TYPES.get(upload.content_type or "")
-    if not ext:
-        fail(400, "Images must be JPG, PNG or GIF")
-    if upload.size > MAX_IMAGE_BYTES:
-        fail(400, "Images must be 10 MB or smaller")
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    if p.image_file:
-        (UPLOAD_DIR / p.image_file).unlink(missing_ok=True)
-    name = f"{uuid.uuid4().hex}{ext}"
-    with open(UPLOAD_DIR / name, "wb") as f:
-        for chunk in upload.chunks():
-            f.write(chunk)
-    p.image_file = name
-    _clear_approval(p)
-    p.save()
-    return Response(_out(p))
+        return _file(p, p.image_file)
+    return _do(planner.set_image, p, request.FILES.get("file"), request.method == "DELETE")
 
 
 @api_view(["GET", "POST", "DELETE"])
 def planned_media(request, planned_id: int):
     """The carousel PDF or video, kept so the team can review it before someone posts it by hand."""
-    user = request.user
-    p = _get(planned_id, user)
+    p = _get(planned_id, request.user)
     if request.method == "GET":
-        if not p.media_file or not (UPLOAD_DIR / p.media_file).exists():
-            fail(404, "File not found")
-        return FileResponse(open(UPLOAD_DIR / p.media_file, "rb"), filename=p.media_name or p.media_file)
-
-    if p.status not in EDITABLE:
-        fail(409, "Withdraw approval before changing the file")
-    if request.method == "DELETE":
-        if p.media_file:
-            (UPLOAD_DIR / p.media_file).unlink(missing_ok=True)
-        p.media_file = p.media_name = None
-        _clear_approval(p)
-        p.save()
-        return Response(_out(p))
-
-    rule = MEDIA_TYPES.get(p.format)
-    if rule is None:
-        fail(400, "Files can only be added to carousel and video posts")
-    types, max_bytes, label = rule
-    upload = request.FILES.get("file")
-    if upload is None:
-        fail(422, "Attach a file")
-    ext = types.get(upload.content_type or "")
-    if not ext:
-        fail(400, f"Use {label}")
-    if upload.size > max_bytes:
-        fail(400, f"The file is too large. Maximum size: {label}")
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    if p.media_file:
-        (UPLOAD_DIR / p.media_file).unlink(missing_ok=True)
-    name = f"{uuid.uuid4().hex}{ext}"
-    with open(UPLOAD_DIR / name, "wb") as f:
-        for chunk in upload.chunks():
-            f.write(chunk)
-    p.media_file, p.media_name = name, (upload.name or name)[:300]
-    _clear_approval(p)
-    p.save()
-    return Response(_out(p))
+        return _file(p, p.media_file, p.media_name or p.media_file)
+    return _do(planner.set_media, p, request.FILES.get("file"), request.method == "DELETE")
 
 
 @api_view(["POST"])
 def mark_posted(request, planned_id: int):
-    """After an approved post was put on LinkedIn by hand: record it, and start tracking it with the right format."""
+    """After an approved post was put on LinkedIn by hand: record it, and start tracking it."""
     p = _get(planned_id, request.user)
-    if p.status != "approved":
-        fail(409, "Publish the post before marking it as posted")
-    body = parse(MarkPostedIn, request.data)
-    m = re.search(r"activity[:-](\d{10,})", body.post_url)
-    if "linkedin.com" not in body.post_url or not m:
-        fail(400, "Enter the LinkedIn post URL")
-    activity = m.group(1)
-    url = f"https://www.linkedin.com/feed/update/urn:li:activity:{activity}"
-    published = now_utc()
-    # The same post may already be tracked (e.g. from a LinkedIn export): link it instead of adding it twice
-    post = Post.objects.filter(post_url=url).first() or Post.objects.filter(account_id=p.account_id, linkedin_post_id=activity).first()
-    if post is None:
-        post = Post.objects.create(
-            ref=p.ref,  # same ID as the draft
-            account_id=p.account_id,
-            post_url=url,
-            linkedin_post_id=activity,
-            author=p.account.name,
-            published_at=published,
-            format=PLANNED_FORMATS[p.format],
-            goal=p.goal,
-            topic=p.topic,
-            industry=p.industry,
-            keywords=p.keywords or [],
-            cta=p.cta,
-            hashtags=normalise_hashtags(re.findall(r"#(\w+)", p.caption)),
-            caption=p.caption,
-            notes="Posted by hand from the app's publishing queue",
-        )
-    elif post.account_id != p.account_id:
-        fail(409, "This LinkedIn post is already tracked under another account")
-    elif post.ref != p.ref:
-        # Already tracked (e.g. from a LinkedIn export): it takes the draft's ID, so the post keeps one ID
-        post.ref = p.ref
-        post.save(update_fields=["ref"])
-    p.status = "published"
-    p.published_at = post.published_at or published
-    p.linkedin_urn = f"urn:li:activity:{activity}"
-    p.post = post
-    p.error = None
-    p.retry_at = None
-    p.save()
-    return Response(_out(p))
+    return _do(planner.mark_posted, p, parse(MarkPostedIn, request.data).post_url)
 
 
 @api_view(["POST"])
 def approve(request, planned_id: int):
-    p = _get(planned_id, request.user)
-    if p.status not in EDITABLE:
-        fail(409, f"Posts with status '{p.status}' cannot be published")
-    # "approved" = scheduled: the app publishes it at its time. Publishing straight away ("now") doesn't need a future time.
-    if p.scheduled_at and as_utc(p.scheduled_at) <= now_utc() and not request.data.get("now"):
-        fail(400, "The scheduled time has passed. Select a new time or publish now.")
-    if request.data.get("now"):
-        p.scheduled_at = now_utc()  # going out now, not at the planned time
-    p.status = "approved"
-    p.approved_at = now_utc()
-    p.error = None
-    _reset_retry(p)
-    p.save()
-    return Response(_out(p))
+    return _do(planner.approve, _get(planned_id, request.user), bool(request.data.get("now")))
 
 
 @api_view(["POST"])
 def unapprove(request, planned_id: int):
-    p = _get(planned_id, request.user)
-    if p.status != "approved":
-        fail(409, f"Posts with status '{p.status}' are not scheduled")
-    _clear_approval(p)
-    p.save()
-    return Response(_out(p))
-
-
-@api_view(["POST"])
-def publish_now(request, planned_id: int):
-    """Publishes immediately. The post must already be approved."""
-    p = _get(planned_id, request.user)
-    if p.format not in AUTO_PUBLISH_FORMATS:
-        fail(409, "This format cannot be published automatically. Post it manually on LinkedIn, then mark it as posted.")
-    if p.retry_at and as_utc(p.retry_at) > now_utc():
-        # Not an error: LinkedIn asked us to wait. Hammering it would only extend the wait.
-        fail(409, f"LinkedIn is temporarily unavailable. Try again in {_wait_text(p)}.")
-    try:
-        p = publisher.publish(planned_id)
-    except ValueError as e:
-        fail(409, str(e))
-    return Response(_out(p))
+    return _do(planner.unapprove, _get(planned_id, request.user))

@@ -1,4 +1,4 @@
-"""Test data builders shared by the test modules (LinkedIn export workbooks)."""
+"""Test data shared by the test modules: the test company and its pages, signing in, LinkedIn export workbooks."""
 
 import io
 from contextlib import contextmanager
@@ -54,22 +54,33 @@ def sign_in(client, user):
     return client
 
 
+def test_company():
+    """The company tests work in unless they make their own ("Test Co")."""
+    from core.models import Company
+
+    return Company.objects.filter(slug="test-co").first() or Company.objects.create(name="Test Co", slug="test-co")
+
+
+def make_account(company=None, **fields):
+    """A LinkedIn page of the test company (or of `company`): every page belongs to a company."""
+    from core.models import Account
+
+    return Account.objects.create(company=company or test_company(), **fields)
+
+
 @contextmanager
 def as_owner(company=None):
-    """API calls inside are made by the super admin of a company (default: a test company), which also takes in
-    every account created without a company (as tests create them). Stands in for a signed-in browser where the
-    test isn't about sign-in."""
+    """API calls inside are made by the super admin of a company (default: the test company). Stands in for a
+    signed-in browser where the test isn't about sign-in."""
     from core.auth import authentication
-    from core.models import Account, Company, User
+    from core.models import Company, User
 
-    if company is None:
-        company = Company.objects.filter(slug="test-co").first() or Company.objects.create(name="Test Co", slug="test-co")
+    company = company or test_company()
     email = f"owner@{company.slug}.test"
     owner = User.objects.filter(email=email).first() or User.objects.create_user(email, company=company)
     Company.objects.filter(id=company.id, super_admin__isnull=True).update(super_admin=owner)
 
     def signed_in(_token):
-        Account.objects.filter(company__isnull=True).update(company=company)
         return authentication.CurrentUser.from_user(User.objects.select_related("company").get(id=owner.id))
 
     with mock.patch("core.auth.authentication.user_from_token", side_effect=signed_in):

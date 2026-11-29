@@ -1,19 +1,18 @@
 """Client for LinkedIn's Community Management API (versioned REST, Rest.li 2.0).
 
-The base URL comes from LINKEDIN_API_BASE: https://api.linkedin.com for the real API, or the local mock
-(http://127.0.0.1:8002/mock-linkedin) while there is no API access. Everything else is identical, so code tested
+The base URL comes from LINKEDIN_API_BASE (core/conf.py): https://api.linkedin.com for the real API, or the local mock
+(http://127.0.0.1:8002/mock-linkedin, dev_tools/mock_linkedin) while there is no API access. Everything else is identical, so code tested
 against the mock works unchanged on the real API.
 
 Rest.li 2.0 encoding: URNs inside List(…) and path segments are URL-encoded; the structure itself
 (parentheses, commas, colons between keys) is sent as-is.
 """
 
-import os
 from urllib.parse import quote
 
 import httpx
 
-DEFAULT_BASE = "https://api.linkedin.com"
+from core import conf
 
 
 class LinkedInAPIError(Exception):
@@ -36,21 +35,13 @@ def rl_time(start_ms: int, end_ms: int, granularity: str = "DAY") -> str:
     return f"(timeRange:(start:{start_ms},end:{end_ms}),timeGranularityType:{granularity})"
 
 
-def rl_date_range(start, end) -> str:
-    return f"(start:(day:{start.day},month:{start.month},year:{start.year}),end:(day:{end.day},month:{end.month},year:{end.year}))"
-
-
 class LinkedInAPI:
     def __init__(self, token: str, base: str | None = None, version: str | None = None, timeout: float = 30):
-        self.base = (base or os.environ.get("LINKEDIN_API_BASE") or DEFAULT_BASE).rstrip("/")
-        self.version = version or os.environ.get("LINKEDIN_API_VERSION", "202611")
+        self.base = (base or conf.LINKEDIN_API_BASE).rstrip("/")
+        self.version = version or conf.LINKEDIN_API_VERSION
         self.token = token
         self.calls = 0
         self.http = httpx.Client(timeout=timeout)
-
-    @property
-    def is_mock(self) -> bool:
-        return "mock-linkedin" in self.base
 
     def get(self, path: str, query: str = "") -> dict:
         """path like '/rest/posts' (already encoded segments); query already in Rest.li form."""

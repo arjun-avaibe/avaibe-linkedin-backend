@@ -1,7 +1,6 @@
 """The signed-in person's own company: everyone in it can read it, only its super admin changes its details.
 Someone without a company creates theirs here (sign-up page 2, or "Add company" in the app) and becomes its super
-admin. A company is never visible to another company. Pausing a company is
-platform upkeep, done by staff in the database screens (/admin)."""
+admin. A company is never visible to another company. The rules are in core/services/auth/companies.py."""
 
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
@@ -11,8 +10,7 @@ from core.api.params import parse
 from core.auth.permissions import require_superadmin
 from core.common.timeutil import as_utc
 from core.models import Company, User
-from core.schemas.auth import CompanyIn, CompanyUpdateIn
-from core.services.auth import AuthError
+from core.schemas.companies import CompanyIn, CompanyUpdateIn
 from core.services.auth import companies as company_service
 
 
@@ -37,10 +35,7 @@ def company_out(c: Company) -> dict:
 def my_company(request):
     if request.method == "POST":
         body = parse(CompanyIn, request.data)
-        try:
-            c = company_service.create_for(User.objects.get(id=request.user.id), body.model_dump())
-        except AuthError as e:
-            fail(e.status, e.message)
+        c = company_service.create_for(User.objects.get(id=request.user.id), body.model_dump())
         return Response(company_out(Company.objects.select_related("created_by", "updated_by").get(id=c.id)), status=201)
     if request.user.company_id is None:
         fail(404, "You have not added a company yet")
@@ -48,9 +43,6 @@ def my_company(request):
     if request.method == "PUT":
         require_superadmin(request.user)
         body = parse(CompanyUpdateIn, request.data)
-        try:
-            company_service.update(c, body.model_dump(exclude_unset=True), request.user.id)
-        except AuthError as e:
-            fail(e.status, e.message)
+        company_service.update(c, body.model_dump(exclude_unset=True), request.user.id)
         c = Company.objects.select_related("created_by", "updated_by").get(id=c.id)
     return Response(company_out(c))

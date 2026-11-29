@@ -1,25 +1,24 @@
-"""LinkedIn accounts (company page, founder profiles) and their page-level data."""
+"""LinkedIn accounts (a company's LinkedIn pages) and their page-level data."""
 
+from django.conf import settings
 from django.db import models
+
+from core.constants.accounts import ACCOUNT_KINDS
 
 
 class Account(models.Model):
-    """A LinkedIn asset: a company page, a founder profile or a personal profile."""
-
-    KIND_CHOICES = [("company", "Company page"), ("founder", "Founder profile"), ("personal", "Personal profile")]
+    """A LinkedIn page the company tracks. The app works with company pages only (core.constants.accounts.SHOWN_KINDS);
+    founder and personal profiles made earlier are kept in the table but hidden everywhere."""
 
     name = models.CharField(max_length=200)
-    kind = models.CharField(max_length=20, choices=KIND_CHOICES)
+    kind = models.CharField(max_length=20, choices=list(ACCOUNT_KINDS.items()))
     linkedin_url = models.CharField(max_length=500, null=True, blank=True)
     # The API's id for this asset: urn:li:organization:123 (company page) or urn:li:person:AbC (profile)
     linkedin_urn = models.CharField(max_length=100, null=True, blank=True)
-    # For founder / personal profiles: the company page they belong to (shown together on the Dashboard)
+    # For (hidden) founder / personal profiles: the company page they belong to
     parent = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="profiles")
-    # The company that owns it: only that company's people see it (super admins see every company's).
-    # Empty only for rows made before companies existed and not yet assigned; only super admins see those.
-    company = models.ForeignKey(
-        "core.Company", on_delete=models.PROTECT, null=True, blank=True, related_name="accounts", db_column="company_id"
-    )
+    # The company that owns it: only that company's people see it
+    company = models.ForeignKey("core.Company", on_delete=models.PROTECT, related_name="accounts", db_column="company_id")
     is_test = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -78,17 +77,6 @@ class PageDaily(models.Model):
         ordering = ["date"]
 
 
-PAGE_DAILY_FIELDS = [
-    "impressions",
-    "unique_impressions",
-    "clicks",
-    "reactions",
-    "comments",
-    "reposts",
-    "page_views",
-    "unique_visitors",
-    "new_followers",
-]
 
 
 
@@ -100,7 +88,7 @@ class AccountDoc(models.Model):
     account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="docs")
     kind = models.CharField(max_length=40)
     data = models.JSONField(default=dict, blank=True)
-    updated_by = models.CharField(max_length=320, null=True, blank=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+", db_column="updated_by")
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

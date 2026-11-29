@@ -1,13 +1,17 @@
 """Small helpers shared by the API views: errors, request validation, response shape.
 
 Errors keep the shape the React app expects: {"detail": "..."} with an HTTP status.
-Request bodies are validated with the Pydantic schemas in core/schemas.py (422 on invalid input).
+Request bodies are validated with the Pydantic schemas in core/schemas/ (422 on invalid input, see params.parse).
+An AuthError raised by a service (core/services/auth) becomes its own status and message here, so views don't
+catch it themselves.
 """
-
 
 from rest_framework import status
 from rest_framework.exceptions import APIException
+from rest_framework.response import Response
 from rest_framework.views import exception_handler as drf_exception_handler
+
+from core.services.auth import AuthError
 
 
 class ApiError(APIException):
@@ -23,6 +27,8 @@ def fail(status_code: int, detail) -> None:
 
 
 def exception_handler(exc, context):
+    if isinstance(exc, AuthError):
+        return Response({"detail": exc.message, "code": exc.code}, status=exc.status)
     resp = drf_exception_handler(exc, context)
     if resp is not None and isinstance(exc, ApiError):
         resp.data = {"detail": exc.detail}

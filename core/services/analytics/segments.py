@@ -14,22 +14,9 @@ from typing import Iterable
 
 from core.services import settings_store
 
-DIMENSIONS = ["location", "industry", "seniority", "job_title", "job_function", "company_size", "company"]
-
 
 def _cfg() -> dict:
     return settings_store.get("segments")
-
-
-def describe() -> dict[str, str]:
-    c = _cfg()
-    return {
-        "uae": "Located in the UAE (country entry, or the sum of UAE city entries)",
-        "education": f"Industry contains: {', '.join(c['education_industry'])}",
-        "decision_maker": "Seniority matches the decision-maker list (or job title if no seniority data)",
-        "tech": f"Job function contains: {', '.join(c.get('tech_functions', []))}",
-        "partner": f"Job function contains: {', '.join(c.get('partner_functions', []))}",
-    }
 
 
 def _match(value: str, keywords: Iterable[str]) -> bool:

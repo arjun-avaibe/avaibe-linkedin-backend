@@ -4,15 +4,14 @@
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from core.models import Account
-from core.tests.factories import as_owner
+from core.tests.factories import as_owner, make_account
 
 
 class LeadsApiTests(TestCase):
     """Leads log / pipeline: business facts only, closing date follows the stage."""
 
     def test_create_move_and_reject_personal_fields(self):
-        acc = Account.objects.create(name="Co", kind="company")
+        acc = make_account(name="Co", kind="company")
         client = APIClient()
         body = {"account_id": acc.id, "received_on": "2026-11-10", "source": "company_post", "company": "Example School",
                 "in_uae": True, "role": "Principal", "decision_maker": True, "service": "LMS", "value_aed": 40000}
@@ -40,3 +39,16 @@ class LeadsApiTests(TestCase):
             first = client.post(f"/api/leads/{lead['id']}/replied").json()["replied_at"]
             self.assertIsNotNone(first)
             self.assertEqual(client.post(f"/api/leads/{lead['id']}/replied").json()["replied_at"], first)
+
+    def test_founder_sources_only_stay_on_older_leads(self):
+        from core.models import Lead
+
+        acc = make_account(name="Co", kind="company")
+        client = APIClient()
+        body = {"account_id": acc.id, "received_on": "2026-11-10", "source": "founder_post", "company": "Example School"}
+        with as_owner():
+            self.assertEqual(client.post("/api/leads", body, format="json").status_code, 422)  # profiles are hidden
+            old = Lead.objects.create(account=acc, received_on="2026-01-01", source="founder_post", company="Old")
+            r = client.put(f"/api/leads/{old.id}", {**body, "company": "Old, renamed"}, format="json")
+            self.assertEqual((r.status_code, r.json()["source"]), (200, "founder_post"))  # an older lead keeps its source
+

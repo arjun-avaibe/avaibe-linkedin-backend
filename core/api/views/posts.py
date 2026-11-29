@@ -6,7 +6,8 @@ from core.api.errors import NO_CONTENT, fail
 from core.api.params import choice_param, int_param, parse
 from core.auth.permissions import allowed_account_ids, check_account
 from core.common.timeutil import now_utc
-from core.models import CHECKPOINT_HOURS, FORMATS, Account, Post, PostAudience, Snapshot
+from core.constants.posts import CHECKPOINT_HOURS
+from core.models import Post, PostAudience, Snapshot
 from core.schemas.posts import PostAudienceIn, PostIn, SnapshotIn
 from core.serializers import post_out, snapshot_out
 from core.services.analytics import performance as analytics
@@ -41,8 +42,6 @@ def posts(request):
     user = request.user
     if request.method == "POST":
         body = parse(PostIn, request.data)
-        if not Account.objects.filter(id=body.account_id).exists():
-            fail(404, "Account not found")
         check_account(user, body.account_id)
         data = body.model_dump()
         data["time_known"] = True if data["time_known"] is None else data["time_known"]
@@ -146,18 +145,3 @@ def audience(request, post_id: int):
             [PostAudience(post=p, dimension=r.dimension, value=r.value, pct=r.pct, captured_at=captured) for r in body.rows]
         )
     return Response(post_out(_get_post(post_id, user)))
-
-
-@api_view(["GET"])
-def classification(request, post_id: int):
-    p = _get_post(post_id, request.user)
-    checkpoint = choice_param(request, "checkpoint", CHECKPOINT_Q, "24h")
-    metric = request.query_params.get("metric", "impressions")
-    if metric not in analytics.ALL_METRICS:
-        fail(400, f"Unknown metric: {metric}")
-    labels = analytics.classifications(analytics.load_posts(p.account_id), checkpoint, metric)
-    return Response(labels.get(post_id) or {"label": analytics.INSUFFICIENT, "baseline": "no snapshot at checkpoint"})
-
-
-# Formats are validated by the PostIn schema; kept here for reference by the admin
-__all__ = ["posts", "post_detail", "snapshot", "audience", "classification", "FORMATS"]

@@ -5,7 +5,7 @@
   SHA-256 hash is stored, so a database leak can't be replayed as a sign-in.
 - Invitation: a one-time sign-up link for a person a company's super admin invited (hash stored, not the link).
 - SignupRequest: a self-service sign-up waiting for its email to be confirmed (hash of the link stored).
-- LoginAttempt: failed password attempts, to slow down guessing.
+- RateEvent: counted attempts (wrong passwords per email, requests per network), hashed, to slow down guessing.
 - AuthFlow: an in-progress Microsoft sign-in (state, nonce, PKCE verifier), used once by the callback.
 
 Access tokens are signed JWTs (core.services.auth.tokens) and are never stored: they expire after a few minutes,
@@ -122,27 +122,18 @@ class SignupRequest(models.Model):
         indexes = [models.Index(fields=["email", "created_at"], name="auth_signup_email_created")]
 
 
-class LoginAttempt(models.Model):
-    """A failed password sign-in. Old rows are deleted as new ones are checked."""
-
-    email = models.EmailField(max_length=320, db_index=True)
-    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
-
-    class Meta:
-        db_table = "auth_login_attempts"
-
-
 class RateEvent(models.Model):
-    """One counted attempt from one network (a failed sign-in, a reset request), for limits per IP address.
-    The address itself is never stored: only a keyed hash, and rows are deleted once their window has passed."""
+    """One counted attempt, for the limits in core/services/auth/ratelimit.py: a wrong password for an email, or a
+    failed sign-in, reset request or sign-up from a network. Neither the email nor the IP address is stored: only a
+    keyed hash, and rows are deleted once their window has passed."""
 
-    kind = models.CharField(max_length=30)  # signin_failed | reset_requested | signup_requested
-    ip_hash = models.CharField(max_length=64)  # HMAC-SHA256 of the IP address with a server-side key
+    kind = models.CharField(max_length=30)  # signin_failed_email | signin_failed | reset_requested | signup_requested
+    key_hash = models.CharField(max_length=64)  # HMAC-SHA256 of the email or IP address with a server-side key
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = "auth_rate_events"
-        indexes = [models.Index(fields=["kind", "ip_hash", "created_at"], name="auth_rate_kind_ip_time")]
+        indexes = [models.Index(fields=["kind", "key_hash", "created_at"], name="auth_rate_kind_key_time")]
 
 
 class AuthFlow(models.Model):

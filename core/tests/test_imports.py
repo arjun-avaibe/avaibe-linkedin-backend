@@ -4,14 +4,14 @@ from datetime import date
 
 from django.test import TestCase
 
-from core.models import Account, AccountDoc, PageAudience, PageDaily, Post, Snapshot
+from core.models import PageAudience, PageDaily, Post, Snapshot
 from core.services.imports import linkedin_export
-from core.tests.factories import EXPORTED, _post, _xlsx, content_file
+from core.tests.factories import EXPORTED, _post, _xlsx, content_file, make_account
 
 
 class ExportImportTests(TestCase):
     def setUp(self):
-        self.acc = Account.objects.create(name="AVAIBE", kind="company")
+        self.acc = make_account(name="AVAIBE", kind="company")
 
     def _import(self, data: bytes, name="avaibe_content_1794812594179.xls"):
         return linkedin_export.import_file(self.acc, name, data, EXPORTED)
@@ -67,8 +67,6 @@ class ExportImportTests(TestCase):
         newer = self._import(content_file([_post(link, "08/20/2026", "Video", "x", impressions=180)]))
         self.assertEqual((newer["posts_created"], newer["posts_updated"], newer["posts_unchanged"]), (0, 1, 0))
         self.assertEqual((Post.objects.count(), Snapshot.objects.count()), (1, 1))  # never doubled
-        last = AccountDoc.objects.get(account=self.acc, kind="last_imports").data
-        self.assertEqual(last["content"]["exported_on"], "2026-11-16")
 
     def test_reimport_updates_export_snapshot(self):
         link = "https://www.linkedin.com/feed/update/urn:li:activity:10"

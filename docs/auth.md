@@ -6,7 +6,7 @@ How people sign in, how companies are kept apart, and how the tables relate.
 - Logic: `core/services/auth/` (no HTTP), `core/services/settings_store.py`
 - HTTP: `core/auth/` (authentication, permissions, cookies), `core/api/views/{auth,team,companies,settings}.py`
 - Tests: `core/tests/test_auth.py`, `core/tests/test_company_settings.py`
-- Migrations: `0022` to `0031` (listed at the end)
+- Migrations: `0022` to `0038` (listed at the end)
 
 **Two roles per company.** Each company has exactly one **super admin** (`companies.super_admin_id`, shown as "Owner" in
 the app) and any number of **admins** (everyone else in the company). A person belongs to at most one company: none right after
@@ -16,7 +16,7 @@ sign-up if they skipped the company step. There is no sign-in-free or demo mode:
 |---|---|---|
 | Posts, publishing, data, suggestions, leads, knowledge, AI | yes | yes |
 | Invite and remove admins | | yes |
-| Add, edit and remove LinkedIn pages; connect them to LinkedIn | | yes |
+| Add LinkedIn company pages | | yes |
 | Company details and settings (brand kit, audience, performance rules, default page) | | yes |
 | Transfer ownership to an admin (then becomes an admin) | | yes |
 
@@ -30,7 +30,7 @@ The tables fall into three groups, kept apart on purpose:
 | Group | Tables | Holds |
 |---|---|---|
 | Identity | `users`, `companies` | Who people are and which company they belong to |
-| Sign-in state | `auth_sessions`, `auth_refresh_tokens`, `auth_invitations`, `auth_signup_requests`, `auth_password_resets`, `auth_login_attempts`, `auth_rate_events`, `auth_flows` | Sessions, tokens, links, failed attempts. These tables describe no one: they only point at `users.id` |
+| Sign-in state | `auth_sessions`, `auth_refresh_tokens`, `auth_invitations`, `auth_signup_requests`, `auth_password_resets`, `auth_rate_events`, `auth_flows` | Sessions, tokens, links, counted attempts (hashed). These tables describe no one: they only point at `users.id` |
 | Company data | `company_settings`, `accounts` (and through it posts, leads...), `knowledge_sources` | Each row belongs to one company, directly or through its account |
 
 Tokens never sit in `users` or `companies`. Removing a token table would not change who anyone is or which company they
@@ -49,7 +49,8 @@ companies ─┬─< users                    users.company_id            (null 
 
 users ─┬─< auth_sessions ─< auth_refresh_tokens
        ├─< auth_password_resets
-       └── created_by / updated_by <── users, companies, company_settings
+       └── created_by / updated_by <── users, companies, company_settings, knowledge_sources
+           updated_by <── account_docs;  created_by <── ai_runs;  decided_by <── suggestion_decisions
            invited_by / accepted_user_id <── auth_invitations
 ```
 
@@ -67,8 +68,7 @@ users ─┬─< auth_sessions ─< auth_refresh_tokens
 |---|---|---|
 | `id` | bigint PK | |
 | `email` | varchar(320), unique | Stored lowercase |
-| `name` | varchar(200), null | Display name used across the app ("First Last") |
-| `first_name`, `last_name` | varchar(100) | From sign-up |
+| `first_name`, `last_name` | varchar(100) | The name, stored once. The app shows "First Last" (`User.name`, not a column) |
 | `date_of_birth` | date, null | From sign-up; at least 16 years old |
 | `gender` | varchar(20) | `female` / `male` / `custom` (blank for people who joined before these details were asked) |
 | `gender_custom` | varchar(50) | Optional text when `gender = custom` |
@@ -89,7 +89,7 @@ their id, `admin` for anyone else in the company, and none without a company. St
 | Column | Type | Notes |
 |---|---|---|
 | `id` | bigint PK | |
-| `name` | varchar(200) | Unique ignoring case (checked in `services/auth/companies.py`) |
+| `name` | varchar(200) | Not unique: two companies may share a name (the slug tells them apart) |
 | `slug` | varchar(60), unique | Stable handle, e.g. `avaibe` |
 | `website` | varchar(300), null | |
 | `country` | varchar(2) | ISO 3166-1 code, default `AE` |
@@ -148,9 +148,8 @@ system: a migration or a command.
 | `auth_refresh_tokens` | `id`, `session_id` FK CASCADE, `token_hash` varchar(64) unique, `created_at`, `expires_at`, `used_at` null | Only the SHA-256 hash is stored |
 | `auth_invitations` | `id`, `email` varchar(320), `company_id` FK CASCADE, `token_hash` varchar(64) unique, `invited_by` FK null, `created_at`, `expires_at`, `accepted_at` null, `accepted_user_id` FK null, `revoked_at` null, `emailed_at` null | Single-use sign-up links for admins, valid 7 days. `emailed_at` = when the current link was emailed. Index `auth_inv_email` |
 | `auth_password_resets` | `id`, `user_id` FK CASCADE, `token_hash` varchar(64) unique, `created_at`, `expires_at`, `used_at` null | Forgot-password links, single use, valid 60 minutes. Index `auth_reset_user_created (user_id, created_at)` |
-| `auth_login_attempts` | `id`, `email` varchar(320), `created_at` | Failed passwords only; old rows are deleted as new ones are checked |
-| `auth_signup_requests` | `id`, `email`, `first_name`, `last_name`, `date_of_birth`, `gender`, `gender_custom`, `phone`, `password_hash` varchar(256), `token_hash` varchar(64) unique, `created_at`, `expires_at`, `confirmed_at` null, `user_id` FK SET_NULL null | Self-service sign-ups waiting for email confirmation. Nothing is written to `users` or `companies` until the link is opened, so an unconfirmed address never becomes an account or blocks the real owner of that email. Holds an Argon2id hash of the chosen password, never the password. Unconfirmed rows are deleted a day after they expire. Index `auth_signup_email_created (email, created_at)` |
-| `auth_rate_events` | `id`, `kind` varchar(30) (`signin_failed` / `reset_requested` / `signup_requested`), `ip_hash` varchar(64), `created_at` | Limits per network. Only an HMAC-SHA256 of the IP address is stored, never the address; rows are deleted once their window passes. Index `auth_rate_kind_ip_time` |
+| `auth_signup_requests` | `id`, `email`, `first_name`, `last_name`, `date_of_birth`, `gender`, `gender_custom`, `phone`, `password_hash` varchar(256), `token_hash` varchar(64) unique, `created_at`, `expires_at`, `confirmed_at` null, `user_id` FK SET_NULL null | Self-service sign-ups waiting for email confirmation. Nothing is written to `users` or `companies` until the link is opened, so an unconfirmed address never becomes an account or blocks the real owner of that email. Holds an Argon2id hash of the chosen password, never the password. On confirmation the personal details and the hash are wiped (the row only answers a second click with "already confirmed"); every row is deleted a day after its link expires, and with the account. Index `auth_signup_email_created (email, created_at)` |
+| `auth_rate_events` | `id`, `kind` varchar(30) (`signin_failed_email` / `signin_failed` / `reset_requested` / `signup_requested`), `key_hash` varchar(64), `created_at` | Limits on attempts: wrong passwords per email (lockout), and failed sign-ins, reset requests and sign-ups per network. Only an HMAC-SHA256 of the email or IP address is stored, never the value; rows are deleted once their window passes. Index `auth_rate_kind_key_time` |
 | `auth_flows` | `state` varchar(128) PK, `flow` json, `created_at` | A Microsoft sign-in in progress |
 
 Values of `revoked_reason`: `signed_out`, `signed_out_remotely`, `password_changed`, `password_reset`, `token_reuse`,
@@ -272,21 +271,20 @@ development only (`DEBUG` on and no mail server), the reset and confirmation lin
 | `POST /api/auth/password-reset/request` | anyone | Email a reset link |
 | `GET /api/auth/password-reset/check?token=`, `POST /api/auth/password-reset` | valid link | Which account; set the new password |
 | `GET /api/auth/invitation?token=` | anyone | What an invitation link is for |
-| `POST /api/auth/signup` | valid link | Name and password → account, signed in |
+| `POST /api/auth/signup` | valid link | Personal details and password → account, signed in |
 | `POST /api/auth/register` | anyone | Create an account: emails a confirmation link |
-| `GET /api/auth/register/check?token=`, `POST /api/auth/register/confirm` | valid link | What the link is for; confirm → the person is created and signed in |
+| `POST /api/auth/register/confirm` | valid link | Confirm the email → the person is created and signed in (409 when already confirmed) |
 | `POST /api/auth/invitations/<id>/accept` | signed in, no company | Join the company that invited your email (as an admin) |
 | `GET /api/auth/microsoft`, `GET /api/auth/callback` | anyone | Microsoft sign-in (also accepts a pending invitation) |
 | `GET /api/company` | signed in | Your company's details, including `super_admin_id` (404 without a company) |
 | `POST /api/company` | signed in, no company | Add your company (name, LinkedIn company page, website, industry, country): you become its super admin. The LinkedIn page, when given, becomes its first tracked page and the one the app opens on |
-| `PUT /api/company` | super admin | Change the company's name, website, country, industry |
+| `PUT /api/company` | super admin | Change the company's name, website, country, industry, and the page the app opens on (`default_account_id`, a company page of this company) |
 | `GET /api/team` | signed in | `company_id`, `super_admin_id`, `admin_ids`, members (invitations: super admin only) |
 | `POST /api/team` | super admin | Invite an admin (`{"email": ...}`) |
 | `DELETE /api/team/<id>` | super admin | Take an admin out of the company (not yourself); their account stays |
 | `POST /api/team/<id>/transfer-ownership` | super admin | Make that admin the super admin; you become an admin |
-| `PUT /api/team/default-account/set` | super admin | The page the app opens on |
 | `DELETE /api/team/invitations/<id>`, `POST /api/team/invitations/<id>/renew` | super admin | Revoke an invitation, or regenerate its link |
-| `POST /api/accounts`, `PUT /api/accounts/<id>`, `GET /api/linkedin/auth-url`, `DELETE /api/linkedin/connections/<id>` | super admin | Add or change LinkedIn pages; connect or disconnect them |
+| `POST /api/accounts` | super admin | Add a LinkedIn company page |
 | `GET /api/settings` | signed in | The company's settings |
 | `PUT /api/settings/<section>`, `POST /api/settings/<section>/reset` | super admin | Save or reset one section |
 
@@ -304,7 +302,7 @@ There is no endpoint to change a role: the only role change is a transfer of own
 | `SIGNIN_FAILURES_PER_IP` / `RESET_REQUESTS_PER_IP` / `SIGNUPS_PER_IP` | 20 / 10 / 10 | Limits per IP address (per lockout window / per hour / per hour) |
 | `SIGNUP_ENABLED` | `true` | Offer "Create an account" on the sign-in page |
 | `SIGNUP_VERIFY_HOURS` / `SIGNUP_EMAILS_PER_HOUR` | 24 / 3 | Confirmation link lifetime and limit per address |
-| `TRUSTED_PROXY_COUNT` | 0 (Render: 1, set in `render.yaml`) | Proxies in front of the app. The visitor's address is read that many entries from the right of `X-Forwarded-For` (`core/auth/client_ip.py`). Too low: every visitor looks like the proxy and shares one limit. Too high: visitors can fake their address |
+| `TRUSTED_PROXY_COUNT` | 0 (hosted: 4, set in `render.yaml`) | Proxies in front of the app. The visitor's address is read that many entries from the right of `X-Forwarded-For` (`core/auth/client_ip.py`). Too low: every visitor looks like the proxy and shares one limit. Too high: visitors can fake their address |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL` | off | SMTP for invitation, sign-up confirmation and reset emails |
 | `EMAIL_BACKEND` | SMTP | Development only: the console backend prints emails to the log instead of sending |
 | `FRONTEND_URL` | `http://localhost:5173` | Base address of the links in emails |
@@ -321,8 +319,15 @@ There is no endpoint to change a role: the only role change is a transfer of own
 | `0027_password_resets` | Creates `auth_password_resets` |
 | `0028_rate_events` | Creates `auth_rate_events` |
 | `0029_signup_requests` | Creates `auth_signup_requests` |
-| `0031_personal_details_optional_company` | Adds the personal details to `users` and `auth_signup_requests` (splitting existing names into first name and surname), drops `auth_signup_requests.name` / `company_name` (and unconfirmed sign-ups from the old form), and makes `users.company_id` optional |
 | `0030_two_roles` | Adds `companies.super_admin_id` and `users.is_staff`. Former platform owners join AVAIBE (or the first company) and keep the database screens. Each company's super admin becomes its longest-standing owner, else admin, else member; viewers and editors become admins. Drops `users.role`, `users.can_switch_accounts`, `auth_invitations.role` / `can_switch_accounts`, and makes `company_id` required. No `created_*` value changes |
+| `0031_personal_details_optional_company` | Adds the personal details to `users` and `auth_signup_requests` (splitting existing names into first name and surname), drops `auth_signup_requests.name` / `company_name` (and unconfirmed sign-ups from the old form), and makes `users.company_id` optional |
+| `0032_assign_orphan_pages` | Pages and knowledge sources without a company join AVAIBE (or the first company) |
+| `0033_remove_profile_publishing` | Drops `linkedin_connections` (stored member tokens) and `oauth_states`; planned posts lose `visibility`, `error`, `retry_at`, `attempts`; "publishing", "failed" and "missed" posts go back to draft |
+| `0034_hashed_rate_limits` | Drops `auth_login_attempts` (plain emails); `auth_rate_events.ip_hash` becomes `key_hash` and also counts wrong passwords per email, hashed |
+| `0035_audit_columns_link_people` | `ai_runs.created_by`, `knowledge_sources.created_by` / `updated_by`, `account_docs.updated_by` and `suggestion_decisions.decided_by` become foreign keys to `users` (SET NULL) instead of copied emails; existing emails are matched to people |
+| `0036_name_stored_once` | Drops `users.name`; people with only that get it split into first name and surname |
+| `0037_pages_belong_to_a_company` | `accounts.company_id` and `knowledge_sources.company_id` become required (NOT NULL) |
+| `0038_drop_unused_page_documents` | Deletes the unused `member_totals` and `last_imports` page documents |
 
 ## 13. Not done yet
 

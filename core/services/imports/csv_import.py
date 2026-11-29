@@ -3,12 +3,9 @@
 from datetime import datetime
 
 from core.common.timeutil import now_utc
-from core.models import (
-    CHECKPOINT_HOURS,
-    Post,
-    Snapshot,
-)
-from core.schemas.posts import METRIC_FIELDS, PostIn, SnapshotIn
+from core.constants.posts import CHECKPOINT_HOURS, METRIC_FIELDS
+from core.models import Post, Snapshot
+from core.schemas.posts import PostIn, SnapshotIn
 
 POST_COLUMNS = ["post_url", "published_at_uae", "format", "topic", "industry", "keywords", "cta", "hashtags", "author", "caption"]
 

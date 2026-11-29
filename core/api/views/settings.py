@@ -3,7 +3,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from core.api.errors import fail
-from core.auth.permissions import is_owner, require_superadmin
+from core.auth.permissions import require_superadmin
 from core.conf import ANTHROPIC_API_KEY, CLAUDE_MODEL
 from core.services import settings_store
 from core.services.ai import usage as ai_usage
@@ -52,14 +52,14 @@ def reset_section(request, section: str):
 @api_view(["GET"])
 def claude_status(request):
     """Whether the AI connection is configured. Never returns the key itself.
-    The key hint and usage (this company's, with cost) are for the owner only."""
-    owner = is_owner(request.user)
+    The key hint and usage (this company's, with cost) are for the super admin only."""
+    superadmin = request.user.is_superadmin
     return Response(
         {
             "configured": bool(ANTHROPIC_API_KEY),
             "model": CLAUDE_MODEL,
             "daily_limit_per_account": ai_usage.DAILY_RUN_LIMIT,
-            "key_hint": f"…{ANTHROPIC_API_KEY[-4:]}" if owner and len(ANTHROPIC_API_KEY) >= 8 else None,
-            "usage": ai_usage.usage_summary(request.user.company_id) if owner else None,
+            "key_hint": f"…{ANTHROPIC_API_KEY[-4:]}" if superadmin and len(ANTHROPIC_API_KEY) >= 8 else None,
+            "usage": ai_usage.usage_summary(request.user.company_id) if superadmin else None,
         }
     )

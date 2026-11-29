@@ -29,8 +29,9 @@ class MockLinkedInSyncTests(TestCase):
             LinkedInAPI,
             LinkedInAPIError,
         )
-        from core.models import Account, PageAudience, PageDaily, Post
-        from core.services.linkedin_sync import sync_company, sync_member
+        from core.models import PageAudience, PageDaily, Post
+        from core.services.linkedin_sync import sync_company
+        from core.tests.factories import make_account
         from dev_tools import mock_linkedin
         from dev_tools.mock_linkedin import generate, server
 
@@ -62,7 +63,7 @@ class MockLinkedInSyncTests(TestCase):
                 self.assertEqual(e.exception.status, 403)
 
                 now = datetime(2026, 11, 18, 6, tzinfo=timezone.utc)
-                company = Account.objects.create(name="Demo company", kind="company", is_test=True, linkedin_urn=world["organization"]["urn"])
+                company = make_account(name="Demo company", kind="company", is_test=True, linkedin_urn=world["organization"]["urn"])
                 r = sync_company(company, client("mock-page-admin"), now=now)
                 self.assertEqual(r.posts_created, len(world["posts"]))
                 self.assertTrue(all(p.time_known for p in Post.objects.filter(account=company)))
@@ -74,18 +75,6 @@ class MockLinkedInSyncTests(TestCase):
                 snap = Post.objects.get(linkedin_post_id=p0["id"]).snapshot_items.get()
                 self.assertEqual((snap.impressions, snap.checkpoint), (p0["stats"]["impressionCount"], "7d"))
 
-                founder = Account.objects.create(name="Founder", kind="founder", is_test=True, linkedin_urn=world["members"][0]["urn"])
-                fp = world["members"][0]["posts"][-1]
-                Post.objects.create(account=founder, post_url="https://x/1", linkedin_post_id=fp["id"], format="text",
-                                    published_at=datetime.fromtimestamp(fp["publishedAt"] / 1000, tz=timezone.utc))
-                r = sync_member(founder, client("mock-founder-ceo"), now=now)
-                self.assertEqual(r.snapshots, 1)
-                s = Post.objects.get(account=founder).snapshot_items.get()
-                self.assertEqual((s.impressions, s.saves), (fp["metrics"]["IMPRESSION"], fp["metrics"]["POST_SAVE"]))
-                # A founder token can't read the other founder's analytics
-                other = world["members"][1]["posts"][0]["id"]
-                with self.assertRaises(LinkedInAPIError):
-                    client("mock-founder-ceo").get("/rest/memberCreatorPostAnalytics", f"q=entity&entity=(share:{other})&queryType=IMPRESSION&aggregation=TOTAL")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
             server._cache.update(mtime=None, world=None)

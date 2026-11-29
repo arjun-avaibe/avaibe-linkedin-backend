@@ -201,7 +201,7 @@ def call_claude_post(prompt: str, attachment: dict | None = None) -> tuple[PostA
         raise claude.AIError("The response was incomplete. Try a shorter draft.")
     return resp.parsed_output, claude.billed_input_tokens(resp.usage), resp.usage.output_tokens
 
-def post_assist(account: Account, draft: dict, instructions: str | None, user_email: str | None, attachment: dict | None = None, focus: list[str] | None = None) -> AIRun:
+def post_assist(account: Account, draft: dict, instructions: str | None, user_id: int | None, attachment: dict | None = None, focus: list[str] | None = None) -> AIRun:
     if not claude.configured():
         raise claude.not_configured()
     if not (draft.get("caption") or "").strip():
@@ -209,7 +209,7 @@ def post_assist(account: Account, draft: dict, instructions: str | None, user_em
     if post_assist_runs_today(account) >= POST_ASSIST_DAILY_LIMIT:
         raise claude.AIError(f"Daily limit reached: {POST_ASSIST_DAILY_LIMIT} analyses per account in 24 hours.")
     run = AIRun.objects.create(
-        account=account, kind="post_assist", focus=(instructions or ", ".join(focus or []))[:300] or None, status="running", model=CLAUDE_MODEL, created_by=user_email
+        account=account, kind="post_assist", focus=(instructions or ", ".join(focus or []))[:300] or None, status="running", model=CLAUDE_MODEL, created_by_id=user_id
     )
     try:
         prompt = build_post_prompt(account, draft, instructions, focus)

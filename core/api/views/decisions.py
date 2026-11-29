@@ -9,7 +9,7 @@ from core.api.params import int_param, parse
 from core.auth.permissions import check_account
 from core.common.timeutil import as_utc, now_utc
 from core.models import SuggestionDecision
-from core.schemas.analytics import DecisionIn
+from core.schemas.decisions import DecisionIn
 from core.services import suggestion_decisions
 
 LATER_DAYS = 7  # "Later" hides an item for a week, then it comes back
@@ -20,7 +20,7 @@ def _out(d: SuggestionDecision) -> dict:
         "key": d.key,
         "status": d.status,
         "until": as_utc(d.until).isoformat() if d.until else None,
-        "decided_by": d.decided_by,
+        "decided_by": d.decided_by.email if d.decided_by_id else None,
         "updated_at": as_utc(d.updated_at).isoformat(),
     }
 
@@ -46,7 +46,7 @@ def decisions(request):
         defaults={
             "status": body.status,
             "until": now_utc() + timedelta(days=LATER_DAYS) if body.status == "later" else None,
-            "decided_by": user.email,
+            "decided_by_id": user.id,
         },
     )
     return Response(_out(d))

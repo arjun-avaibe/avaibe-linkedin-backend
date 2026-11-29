@@ -1,4 +1,4 @@
-"""Content calendar: the posts (tracked and planned) and timing advice for a date range, across related accounts.
+"""Content calendar: one page's posts (tracked and planned) and timing advice for a date range.
 
 Dates (holidays, events) come from calendar_data.py.
 """
@@ -8,27 +8,19 @@ from datetime import date, timedelta
 from statistics import median
 from typing import Any
 
-from core.common.timeutil import as_utc, to_uae
-from core.models import CHECKPOINT_HOURS, Account
+from core.common.text import first_line
+from core.common.timeutil import as_utc, slot_label, to_uae
+from core.constants.posts import CHECKPOINT_HOURS
+from core.models import Account, PlannedPost
+from core.services import calendar_data
 from core.services.analytics import performance as a
 from core.services.analytics import timing
 
 MIN_TYPICAL = 5  # posts needed at the same age before "vs typical" is shown (same rule as the Posts page)
 
 def title(caption: str | None) -> str:
-    line = next((ln.strip() for ln in (caption or "").splitlines() if ln.strip()), "")
-    return line[:120] or "(no caption)"
+    return first_line(caption, 120) or "(no caption)"
 
-def related(account: Account, allowed: set[int]) -> list[Account]:
-    """The account itself, plus the founders linked to a company page (or the page and fellow founders of a profile)."""
-    root = account.parent or account
-    group = [root, *root.profiles.all()]
-    seen, out = set(), []
-    for acc in [account, *group]:
-        if acc.id not in seen and acc.id in allowed:
-            seen.add(acc.id)
-            out.append(acc)
-    return out
 
 def _latest(snaps):
     return max(snaps, key=lambda s: CHECKPOINT_HOURS[s.checkpoint], default=None)
@@ -55,8 +47,6 @@ def posts_for(acc: Account, start: date, end: date) -> list[dict[str, Any]]:
                 "id": p.id,
                 "ref": p.ref,
                 "account_id": acc.id,
-                "account_name": acc.name,
-                "account_kind": acc.kind,
                 "date": local.date().isoformat(),
                 "time": local.strftime("%H:%M") if p.time_known else None,
                 "format": p.format,
@@ -85,3 +75,37 @@ def timing_advice(posts, start: date, end: date) -> dict[str, Any]:
         days[d.isoformat()] = timing.recommend(m, d, need)
         d += timedelta(days=1)
     return {"ready": True, "posts_used": n, "backtest": bt, "special": special, "days": days}
+
+
+def planned_for(account_id: int, start: date, end: date) -> list[dict[str, Any]]:
+    """Planned posts with a date in the range, not yet posted."""
+    out = []
+    for p in PlannedPost.objects.filter(account_id=account_id, scheduled_at__isnull=False).exclude(status="published"):
+        local = to_uae(as_utc(p.scheduled_at))
+        if start <= local.date() <= end:
+            out.append({
+                "id": p.id,
+                "ref": p.ref,
+                "date": local.date().isoformat(),
+                "time": local.strftime("%H:%M"),
+                "slot": slot_label(local),
+                "format": p.format,
+                "status": p.status,
+                "title": title(p.caption),
+            })
+    return sorted(out, key=lambda p: (p["date"], p["time"]))
+
+
+def month(account: Account, start: date, end: date) -> dict[str, Any]:
+    """Everything the calendar shows for one page between two dates."""
+    first, last = calendar_data.covered_years()
+    posts = sorted(posts_for(account, start, end), key=lambda p: (p["date"], p["time"] or ""))
+    return {
+        "from": start.isoformat(),
+        "to": end.isoformat(),
+        "posts": posts,
+        "planned": planned_for(account.id, start, end),
+        "items": calendar_data.items_between(start, end),
+        "timing": timing_advice(a.load_posts(account.id), start, end),
+        "dates_cover": [first, last],
+    }

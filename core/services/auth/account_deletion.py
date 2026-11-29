@@ -16,8 +16,8 @@ import logging
 from django.db import transaction
 
 from core.conf import UPLOAD_DIR
-from core.models import Account, Company, LoginAttempt, PlannedPost, User
-from core.services.auth import AuthError
+from core.models import Account, Company, PlannedPost, SignupRequest, User
+from core.services.auth import AuthError, ratelimit
 from core.services.auth.tokens import revoke_user_sessions
 
 log = logging.getLogger("auth")
@@ -54,7 +54,8 @@ def delete_account(user_id: int, password: str, company_name: str = "") -> dict:
             Company.objects.filter(id=company.id).update(super_admin=None, default_account=None)
             accounts.delete()  # posts, snapshots, leads, publishing queue, AI runs, docs: CASCADE
             company.delete()  # knowledge, settings, invitations: CASCADE
-        LoginAttempt.objects.filter(email__iexact=user.email).delete()
+        ratelimit.clear(ratelimit.SIGNIN_FAILED_EMAIL, user.email)
+        SignupRequest.objects.filter(email__iexact=user.email).delete()
         User.objects.filter(id=user.id).delete()  # sessions, refresh tokens, reset links: CASCADE
 
     for uid in others:

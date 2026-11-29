@@ -9,6 +9,7 @@ from core.api.errors import fail
 from core.api.params import int_param, parse
 from core.auth.permissions import check_account, for_viewer
 from core.common.timeutil import as_utc
+from core.constants.ai import POST_CHAT_MAX_MESSAGES
 from core.integrations import claude
 from core.models import Account, AIRun, PlannedPost
 from core.schemas.ai import ComparePostsIn, GenerateIn, PostAssistIn, PostChatIn, TrendsIn
@@ -31,10 +32,16 @@ def _run_out(r: AIRun) -> dict:
         "cost_usd": float(r.cost_usd),
         "result": r.result,
         "error": r.error,
-        "created_by": r.created_by,
+        "created_by": r.created_by.email if r.created_by_id else None,
         "created_at": as_utc(r.created_at).isoformat(),
     }
 
+
+
+def _account(user, account_id: int) -> Account:
+    """The account, once the person may use it (404 otherwise)."""
+    check_account(user, account_id)
+    return Account.objects.get(id=account_id)
 
 @api_view(["GET", "POST"])
 def ideas(request):
@@ -52,15 +59,12 @@ def ideas(request):
         })
 
     body = parse(GenerateIn, request.data)
-    account = Account.objects.filter(id=body.account_id).first()
-    if not account:
-        fail(404, "Account not found")
-    check_account(user, account.id)
+    account = _account(user, body.account_id)
     focus = (body.focus or "").strip() or None
     try:
-        run = ai_ideas.generate_ideas(account, focus, user.email)
+        run = ai_ideas.generate_ideas(account, focus, user.id)
     except claude.AIError as e:
-        fail(400, for_viewer(user, str(e), e.owner_detail))
+        fail(400, for_viewer(user, str(e), e.superadmin_detail))
     return Response(_run_out(run), status=201)
 
 
@@ -82,14 +86,11 @@ def brand_trends(request):
         })
 
     body = parse(TrendsIn, request.data)
-    account = Account.objects.filter(id=body.account_id).first()
-    if not account:
-        fail(404, "Account not found")
-    check_account(user, account.id)
+    account = _account(user, body.account_id)
     try:
-        run = ai_trends.find_trends(account, user.email)
+        run = ai_trends.find_trends(account, user.id)
     except claude.AIError as e:
-        fail(400, for_viewer(user, str(e), e.owner_detail))
+        fail(400, for_viewer(user, str(e), e.superadmin_detail))
     return Response(_run_out(run), status=201)
 
 
@@ -132,16 +133,13 @@ def post_assist(request):
             "daily_limit": ai_assist.POST_ASSIST_DAILY_LIMIT,
         })
     body = parse(PostAssistIn, _form_data(request, ("focus", "details")))
-    account = Account.objects.filter(id=body.account_id).first()
-    if not account:
-        fail(404, "Account not found")
-    check_account(user, account.id)
+    account = _account(user, body.account_id)
     draft = body.model_dump(include={"format", "caption", "topic", "industry", "cta", "goal", "scheduled_at", "details", "media_attached"})
     try:
         attachment = _attachment(request)
-        run = ai_assist.post_assist(account, draft, (body.instructions or "").strip() or None, user.email, attachment, list(dict.fromkeys(body.focus)))
+        run = ai_assist.post_assist(account, draft, (body.instructions or "").strip() or None, user.id, attachment, list(dict.fromkeys(body.focus)))
     except claude.AIError as e:
-        fail(400, for_viewer(user, str(e), e.owner_detail))
+        fail(400, for_viewer(user, str(e), e.superadmin_detail))
     return Response(_run_out(run), status=201)
 
 
@@ -156,20 +154,17 @@ def post_chat(request):
             "configured": claude.configured(),
             "messages_today": ai_chat.post_chat_messages_today(Account(id=account_id)),
             "daily_limit": ai_chat.POST_CHAT_DAILY_LIMIT,
-            "session_limit": ai_chat.POST_CHAT_MAX_MESSAGES,
+            "session_limit": POST_CHAT_MAX_MESSAGES,
         })
     body = parse(PostChatIn, _form_data(request, json_fields=("messages",)))
-    account = Account.objects.filter(id=body.account_id).first()
-    if not account:
-        fail(404, "Account not found")
-    check_account(user, account.id)
+    account = _account(user, body.account_id)
     draft = body.model_dump(include={"format", "caption", "topic", "industry", "cta", "goal"})
     history = [m.model_dump() for m in body.messages]
     try:
         attachment = _attachment(request)
-        run = ai_chat.post_chat(account, draft, history, user.email, attachment, body.web_search)
+        run = ai_chat.post_chat(account, draft, history, user.id, attachment, body.web_search)
     except claude.AIError as e:
-        fail(400, for_viewer(user, str(e), e.owner_detail))
+        fail(400, for_viewer(user, str(e), e.superadmin_detail))
     return Response(_run_out(run), status=201)
 
 
@@ -203,10 +198,7 @@ def compare_posts(request):
 
     user = request.user
     body = parse(ComparePostsIn, request.data)
-    account = Account.objects.filter(id=body.account_id).first()
-    if not account:
-        fail(404, "Account not found")
-    check_account(user, account.id)
+    account = _account(user, body.account_id)
     posts = list(Post.objects.filter(id__in=body.post_ids, account=account))
     if len(posts) != len(set(body.post_ids)):
         fail(404, "One or more posts were not found in this account")
@@ -230,7 +222,7 @@ def compare_posts(request):
             "caption": (p.caption or "")[:3000],
         })
     try:
-        run = ai_compare.compare_posts(account, data, body.checkpoint, typical, user.email)
+        run = ai_compare.compare_posts(account, data, body.checkpoint, typical, user.id)
     except claude.AIError as e:
-        fail(400, for_viewer(user, str(e), e.owner_detail))
+        fail(400, for_viewer(user, str(e), e.superadmin_detail))
     return Response(_run_out(run), status=201)

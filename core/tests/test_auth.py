@@ -101,11 +101,9 @@ class RolesAndSecurityTests(AuthTestCase):
     def test_super_admin_only_actions_are_refused_for_admins(self):
         a = self.as_user(self.admin)
         self.assertEqual(a.post("/api/accounts", {"name": "Second page", "kind": "company"}, format="json").status_code, 403)
-        self.assertEqual(a.put(f"/api/accounts/{self.acc.id}", {"name": "x", "kind": "company"}, format="json").status_code, 403)
         self.assertEqual(a.put("/api/settings/brand", {}, format="json").status_code, 403)
         self.assertEqual(a.put("/api/company", {"name": "Renamed"}, format="json").status_code, 403)
-        self.assertEqual(a.put("/api/team/default-account/set", {"default_account_id": self.acc.id}, format="json").status_code, 403)
-        self.assertEqual(a.get(f"/api/linkedin/auth-url?account_id={self.acc.id}").status_code, 403)
+        self.assertEqual(a.put("/api/company", {"default_account_id": self.acc.id}, format="json").status_code, 403)
         # Everyday work is open to admins
         self.assertEqual(a.get("/api/accounts").status_code, 200)
         r = a.post("/api/planner", {"account_id": self.acc.id, "caption": "x", "goal": "brand"}, format="json")
@@ -113,7 +111,8 @@ class RolesAndSecurityTests(AuthTestCase):
         # The super admin can do the setup
         o = self.as_user(self.owner)
         self.assertEqual(o.put("/api/company", {"name": "AVAIBE Technologies"}, format="json").status_code, 200)
-        self.assertEqual(o.post("/api/accounts", {"name": "Second page", "kind": "company"}, format="json").json()["company_id"], self.company.id)
+        page = o.post("/api/accounts", {"name": "Second page", "kind": "company"}, format="json").json()
+        self.assertEqual(Account.objects.get(id=page["id"]).company_id, self.company.id)
         self.assertEqual(o.post("/api/accounts", {"name": "Founder", "kind": "founder"}, format="json").status_code, 422)  # company pages only
 
     def test_nobody_gets_in_without_signing_in(self):
@@ -265,7 +264,7 @@ class InvitationTests(AuthTestCase):
 
         c = APIClient()
         info = c.get(f"/api/auth/invitation?token={token}").json()
-        self.assertEqual(info, {"email": "sara@avaibe.com", "role": "admin", "company": "AVAIBE"})
+        self.assertEqual(info, {"email": "sara@avaibe.com", "company": "AVAIBE"})
         weak = c.post("/api/auth/signup", {**DETAILS, "token": token, "password": "12345678"}, format="json")
         self.assertEqual(weak.status_code, 400)
         r = c.post("/api/auth/signup", {**DETAILS, "token": token, "password": PASSWORD}, format="json")
@@ -297,7 +296,7 @@ class SetupDetailTests(AuthTestCase):
             admin = self.as_user(self.admin).post("/api/ai/post-assist", body, format="json").json()["detail"]
             owner = self.as_user(self.owner).post("/api/ai/post-assist", body, format="json").json()["detail"]
         self.assertNotIn("ANTHROPIC_API_KEY", admin)
-        self.assertIn("Contact the platform owner", admin)
+        self.assertIn("not set up on this server", admin)
         self.assertIn("ANTHROPIC_API_KEY", owner)
 
     def test_claude_status_hides_key_hint_and_usage_from_admins(self):
@@ -309,14 +308,6 @@ class SetupDetailTests(AuthTestCase):
         self.assertIn("daily_limit_per_account", admin)
         self.assertEqual(owner["key_hint"], "…efgh")
         self.assertIsNotNone(owner["usage"])
-
-    def test_linkedin_config_lists_missing_settings_to_owners_only(self):
-        with mock.patch("core.api.views.linkedin.LINKEDIN_CLIENT_ID", ""):
-            admin = self.as_user(self.admin).get("/api/linkedin/config").json()
-            owner = self.as_user(self.owner).get("/api/linkedin/config").json()
-        self.assertFalse(admin["configured"])
-        self.assertEqual(admin["missing"], [])
-        self.assertIn("LINKEDIN_CLIENT_ID", owner["missing"])
 
 
 class SessionListTests(AuthTestCase):
@@ -516,7 +507,7 @@ class IpLimitTests(AuthTestCase):
             c.post("/api/auth/login", {"email": f"person{i}@avaibe.com", "password": "Welcome2026!"}, format="json")
 
     def test_many_accounts_from_one_network_are_blocked(self):
-        with mock.patch("core.services.auth.ratelimit.LIMITS", {"signin_failed": (3, timedelta(minutes=15)), "reset_requested": (10, timedelta(hours=1))}):
+        with mock.patch.dict("core.services.auth.ratelimit.LIMITS", {"signin_failed": (3, timedelta(minutes=15)), "reset_requested": (10, timedelta(hours=1))}):
             self.fail_from("203.0.113.7", 3)
             blocked = APIClient(REMOTE_ADDR="203.0.113.7").post("/api/auth/login", {"email": "admin@avaibe.com", "password": PASSWORD}, format="json")
             self.assertEqual(blocked.status_code, 429)
@@ -529,9 +520,10 @@ class IpLimitTests(AuthTestCase):
         from core.models import RateEvent
 
         self.fail_from("203.0.113.7", 1)
-        row = RateEvent.objects.get()
-        self.assertNotIn("203.0.113.7", row.ip_hash)
-        self.assertEqual(len(row.ip_hash), 64)
+        row = RateEvent.objects.get(kind="signin_failed")
+        self.assertNotIn("203.0.113.7", row.key_hash)
+        self.assertEqual(len(row.key_hash), 64)
+        self.assertNotIn("@", RateEvent.objects.get(kind="signin_failed_email").key_hash)  # the email is hashed too
 
     @override_settings(EMAIL_HOST="smtp.test.invalid", DEFAULT_FROM_EMAIL="x@test.invalid", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_reset_requests_limited_per_network(self):
@@ -599,7 +591,6 @@ class SelfSignupTests(AuthTestCase):
         raw = self.token_from_email()
 
         c = APIClient()
-        self.assertEqual(c.get(f"/api/auth/register/check?token={raw}").json()["first_name"], "Sara")
         done = c.post("/api/auth/register/confirm", {"token": raw}, format="json")
         self.assertEqual(done.status_code, 201)
         self.assertIn(ACCESS_COOKIE, done.cookies)
@@ -610,7 +601,12 @@ class SelfSignupTests(AuthTestCase):
         self.assertTrue(user.check_password(self.NEW["password"]))
         me = c.get("/api/auth/me").json()
         self.assertEqual((me["user"]["email"], me["user"]["role"], me["user"]["company"]), ("sara@newschool.test", None, None))
-        self.assertEqual(me["allowed_account_ids"], [])
+        self.assertIsNone(me["default_account_id"])
+        # The sign-up request keeps no personal details once confirmed
+        from core.models import SignupRequest
+
+        row = SignupRequest.objects.get(email="sara@newschool.test")
+        self.assertEqual((row.password_hash, row.first_name, row.phone, row.date_of_birth), ("", "", "", None))
         self.assertEqual(self.login("sara@newschool.test", self.NEW["password"])[1].status_code, 200)
         self.assertEqual(APIClient().post("/api/auth/register/confirm", {"token": raw}, format="json").status_code, 409)  # already used: sign in instead
 
@@ -697,7 +693,7 @@ class SelfSignupTests(AuthTestCase):
         first = self.token_from_email()
         self.register()
         second = self.token_from_email()
-        self.assertEqual(APIClient().get(f"/api/auth/register/check?token={first}").status_code, 410)
+        self.assertEqual(APIClient().post("/api/auth/register/confirm", {"token": first}, format="json").status_code, 410)
         self.register()
         self.register()  # fourth in an hour: silently not sent
         self.assertEqual(len(mail.outbox), 3)
@@ -712,7 +708,7 @@ class SelfSignupTests(AuthTestCase):
 
     def test_sign_ups_limited_per_network(self):
         limits = {"signin_failed": (20, timedelta(minutes=15)), "reset_requested": (10, timedelta(hours=1)), "signup_requested": (2, timedelta(hours=1))}
-        with mock.patch("core.services.auth.ratelimit.LIMITS", limits):
+        with mock.patch.dict("core.services.auth.ratelimit.LIMITS", limits):
             c = APIClient(REMOTE_ADDR="203.0.113.7")
             codes = [c.post("/api/auth/register", {**self.NEW, "email": f"p{i}@x.test"}, format="json").status_code for i in range(3)]
             self.assertEqual(codes, [200, 200, 429])
@@ -747,6 +743,24 @@ class DeleteAccountTests(AuthTestCase):
         # The company and its work stay
         self.assertTrue(Company.objects.filter(id=self.company.id).exists())
         self.assertTrue(Post.objects.filter(caption="Kept").exists())
+
+    def test_deleting_an_account_leaves_no_sign_up_record_or_counters(self):
+        from core.models import RateEvent, SignupRequest
+
+        SignupRequest.objects.create(email="admin@avaibe.com", password_hash="", token_hash="x" * 64, expires_at=now_utc(), confirmed_at=now_utc())
+        self.login("admin@avaibe.com", "wrong-pass-1")
+        self.assertTrue(RateEvent.objects.filter(kind="signin_failed_email").exists())
+        c, _ = self.login("admin@avaibe.com", PASSWORD)
+        self.assertEqual(c.post("/api/auth/account/delete", {"password": PASSWORD}, format="json").status_code, 200)
+        self.assertFalse(SignupRequest.objects.filter(email="admin@avaibe.com").exists())
+        self.assertFalse(RateEvent.objects.filter(kind="signin_failed_email").exists())
+
+    def test_default_page_must_be_a_shown_company_page(self):
+        founder = Account.objects.create(name="Founder", kind="founder", company=self.company)
+        o = self.as_user(self.owner)
+        self.assertEqual(o.put("/api/company", {"default_account_id": founder.id}, format="json").status_code, 404)
+        r = o.put("/api/company", {"default_account_id": self.acc.id}, format="json")
+        self.assertEqual((r.status_code, r.json()["default_account_id"]), (200, self.acc.id))
 
     def test_super_admin_deletes_the_whole_company(self):
         from core.models import KnowledgeSource, Post
@@ -788,9 +802,10 @@ class ReviewFixTests(AuthTestCase):
         r = c.post("/admin/login/", {"username": "owner@avaibe.com", "password": PASSWORD})
         self.assertEqual(r.status_code, 200)  # locked: the right password is refused for now
         self.assertEqual(self.login("owner@avaibe.com", PASSWORD)[1].status_code, 429)  # the same lock as the app
-        from core.models import LoginAttempt
+        from core.models import RateEvent
 
-        LoginAttempt.objects.all().delete()
+        self.assertNotIn("owner@avaibe.com", str(list(RateEvent.objects.values_list("key_hash", flat=True))))  # hashed
+        RateEvent.objects.all().delete()
         r = c.post("/admin/login/", {"username": "owner@avaibe.com", "password": PASSWORD})
         self.assertEqual(r.status_code, 302)  # staff, right password: in
 
@@ -801,10 +816,10 @@ class ReviewFixTests(AuthTestCase):
         self.assertEqual(Company.objects.filter(name__iexact="avaibe").count(), 2)
 
     def test_no_company_means_no_page_to_open(self):
-        Account.objects.create(name="Unassigned", kind="company", company=None)
         u = User.objects.create_user("y@other.test", PASSWORD)
-        me = sign_in(APIClient(), u).get("/api/auth/me").json()
-        self.assertEqual((me["default_account_id"], me["allowed_account_ids"]), (None, []))
+        c = sign_in(APIClient(), u)
+        self.assertIsNone(c.get("/api/auth/me").json()["default_account_id"])
+        self.assertEqual(c.get("/api/accounts").json(), [])
 
     def test_deleting_the_company_removes_uploaded_files(self):
         from core.conf import UPLOAD_DIR

@@ -1,17 +1,15 @@
-"""Pull a company page's and founders' data from LinkedIn's Community Management API into the app's tables.
+"""Pull a company page's data from LinkedIn's Community Management API into the app's tables.
 
-Works the same against the real API and the local mock (see linkedin_api.LinkedInAPI).
+Works the same against the real API and the local mock (see core.integrations.linkedin.community_api.LinkedInAPI).
+Nothing in production calls it yet: it is ready for when LinkedIn approves the API for AVAIBE. Until then the data
+comes from LinkedIn's export files (core/services/imports/linkedin_export.py), and dev_tools uses it against the mock.
 
 What is stored, and why (LinkedIn's data storage rules):
 - posts: text, exact publish time, format, link              → Post
 - per-post lifetime numbers at the post's current age        → Snapshot (7d / 48h / 24h / 6h / 1h)
 - page totals per day, page views, new followers per day     → PageDaily (aggregate reporting data: up to 1 year)
 - follower and visitor demographics, as of the sync date     → PageAudience
-- founders: per-post analytics of posts the app knows about  → Snapshot; daily new followers → PageDaily
 Not stored: comments, reactions and the people behind them (48-hour / 24-hour limits). Counts come from the stats.
-
-Founders' posts can't be listed through the API (r_member_social is closed), so only posts the app already
-knows (published through the app, or added by link) get analytics.
 """
 
 import re
@@ -22,18 +20,15 @@ from django.db import transaction
 
 from core.integrations.linkedin.community_api import (
     LinkedInAPI,
-    LinkedInAPIError,
     enc,
-    rl_date_range,
     rl_list,
     rl_time,
 )
 from core.integrations.linkedin.standardized import STAFF_LABELS
-from core.models import Account, AccountDoc, PageAudience, PageDaily, Post, Snapshot
+from core.models import Account, PageAudience, PageDaily, Post, Snapshot
 from core.services import topics
 
 API_NOTE = "From LinkedIn API"
-DAY_MS = 86_400_000
 
 
 @dataclass
@@ -269,76 +264,5 @@ def sync_company(account: Account, api: LinkedInAPI, now: datetime | None = None
                                                            dimension=d, value=v, count=n) for (d, v), n in merged.items()])
             res.demographic_rows += len(merged)
 
-    res.calls = api.calls
-    return res
-
-
-# ---------------------------------------------------------------- founders (personal profiles)
-
-MEMBER_METRICS = {
-    "IMPRESSION": "impressions", "MEMBERS_REACHED": "members_reached", "REACTION": "reactions", "COMMENT": "comments",
-    "RESHARE": "reposts", "POST_SAVE": "saves", "POST_SEND": "sends", "LINK_CLICKS": "clicks",
-    "FOLLOWER_GAINED_FROM_CONTENT": "followers_gained", "PROFILE_VIEW_FROM_CONTENT": "profile_views",
-}
-
-
-def sync_member(account: Account, api: LinkedInAPI, now: datetime | None = None, max_age_days: int | None = None) -> SyncResult:
-    """Analytics for the founder's posts the app knows (it can't list their posts), plus daily new followers."""
-    now = now or datetime.now(timezone.utc)
-    res = SyncResult(account.name)
-    posts = Post.objects.filter(account=account, linkedin_post_id__isnull=False)
-    if max_age_days:
-        posts = posts.filter(published_at__gte=now - timedelta(days=max_age_days))
-    for post in posts:
-        urn = post.linkedin_post_id
-        kind = "share" if urn.startswith("urn:li:share:") else "ugc"
-        values = {}
-        for metric, field_name in MEMBER_METRICS.items():
-            try:
-                body = api.get("/rest/memberCreatorPostAnalytics",
-                               f"q=entity&entity=({kind}:{enc(urn)})&queryType={metric}&aggregation=TOTAL")
-            except LinkedInAPIError as e:
-                res.notes.append(f"{urn} {metric}: {e}")
-                continue
-            els = body.get("elements", [])
-            values[field_name] = els[0]["count"] if els else 0
-        if post.format == "video":
-            body = api.get("/rest/memberCreatorVideoAnalytics", f"q=entity&entity=(ugc:{enc(urn)})&queryType=VIDEO_PLAY&aggregation=TOTAL")
-            if body.get("elements"):
-                values["video_views"] = body["elements"][0]["count"]
-        if values and save_snapshot(post, now, values):
-            res.snapshots += 1
-
-    start = (now - timedelta(days=365)).date()
-    days: dict[date, dict] = {}
-
-    def el_day(el) -> date:
-        s = el["dateRange"]["start"]
-        return date(s["year"], s["month"], s["day"])
-
-    body = api.get("/rest/memberFollowersCount", f"q=dateRange&dateRange={rl_date_range(start, now.date())}")
-    for el in body.get("elements", []):
-        days.setdefault(el_day(el), {})["new_followers"] = el["memberFollowersCount"]
-
-    # Totals per day across ALL the founder's posts (q=me), including posts the app didn't publish
-    for metric, field_name in (("IMPRESSION", "impressions"), ("REACTION", "reactions"), ("COMMENT", "comments"), ("RESHARE", "reposts")):
-        body = api.get("/rest/memberCreatorPostAnalytics", f"q=me&queryType={metric}&aggregation=DAILY&dateRange={rl_date_range(start, now.date())}")
-        for el in body.get("elements", []):
-            days.setdefault(el_day(el), {})[field_name] = el["count"]
-    with transaction.atomic():
-        for d, vals in days.items():
-            PageDaily.objects.update_or_create(account=account, date=d, defaults=vals)
-    res.days = len(days)
-
-    # Lifetime totals across all posts, incl. metrics LinkedIn only gives as totals (reach, followers / profile views from posts)
-    totals = {}
-    for metric in ("IMPRESSION", "MEMBERS_REACHED", "REACTION", "COMMENT", "RESHARE", "POST_SAVE", "POST_SEND", "LINK_CLICKS",
-                   "FOLLOWER_GAINED_FROM_CONTENT", "PROFILE_VIEW_FROM_CONTENT"):
-        els = api.get("/rest/memberCreatorPostAnalytics", f"q=me&queryType={metric}&aggregation=TOTAL").get("elements", [])
-        totals[metric] = els[0]["count"] if els else 0
-    followers = api.get("/rest/memberFollowersCount", "q=me")["elements"][0]["memberFollowersCount"]
-    AccountDoc.objects.update_or_create(account=account, kind="member_totals",
-                                        defaults={"data": {"as_of": now.date().isoformat(), "followers": followers, "totals": totals}})
-    res.notes.append(f"{followers} followers now")
     res.calls = api.calls
     return res

@@ -9,7 +9,6 @@ from core.models import (
     Company,
     CompanySetting,
     Invitation,
-    LinkedInConnection,
     PageAudience,
     PlannedPost,
     Post,
@@ -61,19 +60,11 @@ class PlannedPostAdmin(admin.ModelAdmin):
     search_fields = ("caption", "topic")
 
 
-@admin.register(LinkedInConnection)
-class LinkedInConnectionAdmin(admin.ModelAdmin):
-    list_display = ("account", "name", "expires_at", "connected_at")
-    # Never show or edit the (encrypted) token here
-    exclude = ("access_token_enc",)
-    readonly_fields = ("member_urn", "scopes", "expires_at", "connected_at")
-
-
 @admin.register(User)
 class UserAdmin(admin.ModelAdmin):
     list_display = ("email", "name", "company", "role", "is_active", "is_staff", "last_login")
     list_filter = ("is_active", "is_staff", "company")
-    search_fields = ("email", "name")
+    search_fields = ("email", "first_name", "last_name")
     exclude = ("password",)  # hashes only; passwords are set by the person, never here
     readonly_fields = ("last_login", "created_at", "created_by", "updated_at", "updated_by")
 

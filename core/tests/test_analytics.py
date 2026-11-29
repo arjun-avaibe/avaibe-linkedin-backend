@@ -9,12 +9,12 @@ from rest_framework.test import APIClient
 from core.models import Account, Post, Snapshot
 from core.services.analytics import performance as analytics
 from core.services.imports import linkedin_export
-from core.tests.factories import EXPORTED, _post, as_owner, content_file
+from core.tests.factories import EXPORTED, _post, as_owner, content_file, make_account
 
 
 class AnalyticsWithImportedPostsTests(TestCase):
     def setUp(self):
-        self.acc = Account.objects.create(name="AVAIBE", kind="company")
+        self.acc = make_account(name="AVAIBE", kind="company")
         posts = [_post(f"https://www.linkedin.com/feed/update/urn:li:activity:{i}", f"09/{i:02d}/2026", "Video", f"Post {i} about AI")
                  for i in range(1, 8)]
         linkedin_export.import_file(self.acc, "c.xls", content_file(posts), EXPORTED)
@@ -60,13 +60,13 @@ class AnalyticsWithImportedPostsTests(TestCase):
 
     def test_profiles_are_hidden(self):
         """Founder and personal profiles are not part of the app for now: kept in the database, never shown."""
-        founder = Account.objects.create(name="Founder", kind="founder", parent=self.acc)
+        founder = make_account(name="Founder", kind="founder", parent=self.acc)
         client = APIClient()
         with as_owner():
             ids = [a["id"] for a in client.get("/api/accounts").json()]
             self.assertIn(self.acc.id, ids)
             self.assertNotIn(founder.id, ids)
-            self.assertEqual(client.get(f"/api/analytics/meta?account_id={founder.id}").status_code, 404)
+            self.assertEqual(client.get(f"/api/analytics/overview?account_id={founder.id}").status_code, 404)
         self.assertTrue(Account.objects.filter(id=founder.id).exists())  # not deleted
 
 
@@ -74,7 +74,7 @@ class SuggestionDecisionTests(TestCase):
     """Do it / Later / Dismiss are shared by the team, and "Later" comes back after a week."""
 
     def setUp(self):
-        self.acc = Account.objects.create(name="AVAIBE", kind="company")
+        self.acc = make_account(name="AVAIBE", kind="company")
         self.client = APIClient()
 
     def _put(self, key, status):
@@ -113,7 +113,7 @@ class SimilarPostsTests(TestCase):
     def test_same_topic_and_verdict(self):
         from datetime import datetime, timedelta, timezone
 
-        acc = Account.objects.create(name="AVAIBE", kind="company")
+        acc = make_account(name="AVAIBE", kind="company")
         base = datetime(2026, 9, 1, 8, tzinfo=timezone.utc)
         rows = [
             ("AVAIBE Tech Debate", "Tech Debate: Team A vs Team B on AI coding tools", 400),
@@ -205,10 +205,10 @@ class DecisionTidyTests(TestCase):
         from datetime import timedelta
 
         from core.common.timeutil import now_utc
-        from core.models import Account, AIRun, SuggestionDecision
+        from core.models import AIRun, SuggestionDecision
         from core.services import suggestion_decisions
 
-        acc = Account.objects.create(name="AVAIBE", kind="company")
+        acc = make_account(name="AVAIBE", kind="company")
         old_run = AIRun.objects.create(account=acc, kind="ideas", model="m")
         new_run = AIRun.objects.create(account=acc, kind="ideas", model="m")
         now = now_utc()

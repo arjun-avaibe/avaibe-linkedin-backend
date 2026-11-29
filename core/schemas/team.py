@@ -1,7 +1,12 @@
-"""Request bodies for the Team page. Inviting someone uses core.schemas.auth.InviteIn."""
+"""The company's team (core/api/views/team.py)."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
+
+from core.schemas.fields import Email
 
 
-class DefaultAccountIn(BaseModel):
-    default_account_id: int
+class InviteIn(BaseModel):
+    """Inviting an admin. Everyone invited joins as an admin; the super admin role is only ever handed over."""
+
+    model_config = ConfigDict(extra="forbid")
+    email: Email

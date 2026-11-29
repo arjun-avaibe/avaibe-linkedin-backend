@@ -49,13 +49,16 @@ class CompanySettingsTests(TestCase):
         self.assertEqual(c.put("/api/company", {"name": "Renamed"}, format="json").status_code, 403)
 
     def test_analytics_use_the_accounts_company_settings(self):
+        from core.auth.authentication import CurrentUser
+        from core.auth.permissions import check_account
+
         settings_store.save("performance", PERF, self.b.id)
-        meta_b = self.as_user(self.admin_b).get(f"/api/analytics/meta?account_id={self.acc_b.id}").json()
-        meta_a = self.as_user(self.owner_a).get(f"/api/analytics/meta?account_id={self.acc_a.id}").json()
-        self.assertEqual(meta_b["min_history"], 12)
-        self.assertEqual(meta_a["min_history"], 8)
+        for person, acc, expected in [(self.admin_b, self.acc_b, 12), (self.owner_a, self.acc_a, 8)]:
+            check_account(CurrentUser.from_user(User.objects.select_related("company").get(id=person.id)), acc.id)
+            self.assertEqual(settings_store.get("performance")["min_history"], expected)
+        settings_store.use_company(None)
         # and nobody reaches another company's account
-        self.assertEqual(self.as_user(self.owner_a).get(f"/api/analytics/meta?account_id={self.acc_b.id}").status_code, 404)
+        self.assertEqual(self.as_user(self.owner_a).get(f"/api/analytics/overview?account_id={self.acc_b.id}").status_code, 404)
 
     def test_new_company_brand_kit_starts_empty(self):
         self.assertEqual(settings_store.get("brand", self.b.id)["company_summary"], "")

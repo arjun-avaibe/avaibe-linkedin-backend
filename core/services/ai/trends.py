@@ -181,7 +181,7 @@ def call_ideas(prompt: str) -> tuple[TrendsResult, int, int]:
     return resp.parsed_output, claude.billed_input_tokens(resp.usage), resp.usage.output_tokens
 
 
-def find_trends(account: Account, user_email: str | None) -> AIRun:
+def find_trends(account: Account, user_id: int | None) -> AIRun:
     if not claude.configured():
         raise claude.not_configured()
     with transaction.atomic():
@@ -190,7 +190,7 @@ def find_trends(account: Account, user_email: str | None) -> AIRun:
             raise claude.AIError("A trend search is already running for this account. Results will appear shortly.")
         if runs_today(account) >= DAILY_LIMIT:
             raise claude.AIError(f"Daily limit reached: {DAILY_LIMIT} trend searches per account in 24 hours.")
-        run = AIRun.objects.create(account=account, kind="trends", status="running", model=CLAUDE_MODEL, created_by=user_email)
+        run = AIRun.objects.create(account=account, kind="trends", status="running", model=CLAUDE_MODEL, created_by_id=user_id)
     try:
         brief, sources, tin1, tout1, searches = research_trends(account)
         result, tin2, tout2 = call_ideas(build_ideas_prompt(account, brief, sources))

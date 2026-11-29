@@ -15,7 +15,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from core.models import Company, CompanySetting
+from core.models import CompanySetting
 from core.services.auth.audit import stamp
 
 CACHE_SECONDS = 30
@@ -171,30 +171,9 @@ def use_company(company_id: int | None) -> None:
     _company.set(company_id)
 
 
-def current_company() -> int | None:
-    return _company.get()
-
-
-_only_company: tuple[float, int | None] = (0.0, None)
-
-
 def _resolve(company_id: int | None) -> int | None:
-    """Explicit id, else the request's company, else the only company if there is exactly one (scripts, owners
-    on a page with no account). None means defaults."""
-    global _only_company
-    if company_id is not None:
-        return company_id
-    if (cid := _company.get()) is not None:
-        return cid
-    loaded, cid = _only_company
-    if time.monotonic() - loaded >= CACHE_SECONDS:
-        try:
-            ids = list(Company.objects.values_list("id", flat=True)[:2])
-        except Exception:  # table missing (before migrate) or DB unavailable
-            ids = []
-        cid = ids[0] if len(ids) == 1 else None
-        _only_company = (time.monotonic(), cid)
-    return cid
+    """Explicit id, else the request's company. None means the defaults (never another company's settings)."""
+    return company_id if company_id is not None else _company.get()
 
 
 # ------------------------------------------------------------------ reading and writing
@@ -246,6 +225,4 @@ def reset(section: str, company_id: int) -> dict[str, Any]:
 
 def invalidate() -> None:
     """Force a reload on next access (used by tests and imports)."""
-    global _only_company
     _cache.clear()
-    _only_company = (0.0, None)

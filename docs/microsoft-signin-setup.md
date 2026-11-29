@@ -14,7 +14,7 @@ account. Only AVAIBE accounts can sign in, and the app grants access only to peo
 2. Fill in:
    - **Name:** `avaibe LinkedIn Intelligence`
    - **Supported account types:** *Accounts in this organizational directory only (AVAIBE only – Single tenant)*
-   - **Redirect URI:** platform **Web**, value `http://localhost:5173/api/auth/callback`
+   - **Redirect URI:** platform **Web**, value `http://localhost:5175/api/auth/callback`
 3. Click **Register**.
 
 > When the app is hosted later, add the hosted address as a second redirect URI
@@ -57,9 +57,9 @@ then **Users and groups** → add the staff or group who should use it.
 |---|---|
 | Directory (tenant) ID | No |
 | Application (client) ID | No |
-| Client secret value | **Yes** (enter it directly into `backend/.env`, or share via a password manager) |
+| Client secret value | **Yes** (enter it directly into `server/.env`, or share via a password manager) |
 
-They go into `backend/.env` as:
+They go into `server/.env` as:
 
 ```
 MS_TENANT_ID=<Directory (tenant) ID>

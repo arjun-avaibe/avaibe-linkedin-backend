@@ -14,7 +14,7 @@ from django.db import transaction
 
 from core.common.timeutil import as_utc, now_utc
 from core.conf import FRONTEND_URL, PASSWORD_RESET_MINUTES, PASSWORD_RESET_PER_HOUR
-from core.models import LoginAttempt, PasswordReset, User
+from core.models import PasswordReset, User
 from core.services.auth import AuthError, emails, ratelimit, tokens
 from core.services.auth.passwords import set_password
 
@@ -73,7 +73,7 @@ def confirm(raw: str, password: str, user_agent: str = "") -> tokens.Issued:
         reset.used_at = now_utc()
         reset.save(update_fields=["used_at"])
         PasswordReset.objects.filter(user=user, used_at__isnull=True).delete()
-        LoginAttempt.objects.filter(email=user.email).delete()  # a locked-out person can sign in again
+        ratelimit.clear(ratelimit.SIGNIN_FAILED_EMAIL, user.email)  # a locked-out person can sign in again
     tokens.revoke_user_sessions(user.id, "password_reset")
     return tokens.start_session(user, "password", user_agent)
 

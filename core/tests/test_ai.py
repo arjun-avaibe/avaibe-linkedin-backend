@@ -5,15 +5,14 @@ from unittest import mock
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from core.models import Account
-from core.tests.factories import as_owner
+from core.tests.factories import as_owner, make_account
 
 
 class PostAssistTests(TestCase):
     """The Create post page's Analyse button: runs only on request, records cost, never sends without a key."""
 
     def setUp(self):
-        self.acc = Account.objects.create(name="AVAIBE", kind="company")
+        self.acc = make_account(name="AVAIBE", kind="company")
         self.client = APIClient()
 
     def _fake(self):
@@ -161,7 +160,7 @@ class ComparePostsAITests(TestCase):
 
         from core.models import Post, Snapshot
 
-        self.acc = Account.objects.create(name="AVAIBE", kind="company")
+        self.acc = make_account(name="AVAIBE", kind="company")
         self.client = APIClient()
         self.posts = []
         for i, imp in enumerate((300, 40)):
@@ -194,7 +193,7 @@ class ComparePostsAITests(TestCase):
 
 class PostChatOpeningTests(TestCase):
     def setUp(self):
-        self.acc = Account.objects.create(name="AVAIBE", kind="company")
+        self.acc = make_account(name="AVAIBE", kind="company")
         self.client = APIClient()
 
     def test_analyse_reviews_only_the_parts_picked(self):
@@ -240,7 +239,7 @@ class BrandTrendsTests(TestCase):
     """Brand trends: off without a key; with one, sources are kept only if the web search returned them."""
 
     def setUp(self):
-        self.acc = Account.objects.create(name="AVAIBE", kind="company")
+        self.acc = make_account(name="AVAIBE", kind="company")
         self.client = APIClient()
 
     def test_not_configured(self):

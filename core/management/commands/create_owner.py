@@ -14,6 +14,7 @@ from django.db import transaction
 
 from core.models import Company, User
 from core.services.auth import AuthError
+from core.services.auth.names import split_name
 from core.services.auth.passwords import set_password
 
 
@@ -23,7 +24,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--company", required=True, help="The company's slug (for example avaibe) or exact name")
         parser.add_argument("--email", required=True)
-        parser.add_argument("--name", default="")
+        parser.add_argument("--name", default="", help='"First Last": the first word is the first name, the rest the surname')
         parser.add_argument("--password", default=None, help=argparse_hidden_help())
 
     def handle(self, *args, company: str, email: str, name: str, password: str | None, **options):
@@ -36,7 +37,8 @@ class Command(BaseCommand):
         if User.objects.filter(email__iexact=email).exists():
             raise CommandError(f"{email} already has an account")
 
-        user = User(email=email, name=name.strip() or None, company=c)
+        first, last = split_name(name)
+        user = User(email=email, first_name=first, last_name=last, company=c)
         if password is None:
             password = getpass.getpass("Password: ")
             if password != getpass.getpass("Password (again): "):

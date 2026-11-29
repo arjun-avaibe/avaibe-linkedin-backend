@@ -13,6 +13,7 @@ from django.db import transaction
 from pydantic import ValidationError
 
 from core.common.timeutil import as_utc, from_uae_local, now_utc
+from core.constants.posts import GOALS as GOAL_LABELS
 from core.models import PlannedPost
 from core.schemas.planner import PlannedPostIn
 
@@ -35,7 +36,6 @@ COLUMNS = [
     ("topic", "Topic", "No", "What the post is about, e.g. ERP & CRM. Used in Data to compare topics.", "ERP & CRM"),
     ("industry", "Industry", "No", "The industry it speaks to, e.g. Education.", "Trading"),
     ("cta", "Call to action", "No", "What you ask readers to do, e.g. Comment ERP for the checklist.", "Comment ERP for the checklist"),
-    ("visibility", "Visibility", "No", "Public (default) or Connections only.", "Public"),
     ("article_title", "Article title", "Article only", "The article's headline.", ""),
     ("article_link", "Article link", "Article only", "Full link starting with https://", ""),
     ("poll_question", "Poll question", "Poll only", "Up to 140 characters.", ""),
@@ -52,20 +52,18 @@ FORMATS = {"text": "text", "image": "image", "carousel": "carousel", "video": "v
 
 GOALS = {"brand awareness": "brand", "brand": "brand", "sales": "sales", "leads": "sales", "engagement": "engagement"}
 
-VISIBILITY = {"public": "PUBLIC", "": "PUBLIC", "connections only": "CONNECTIONS", "connections": "CONNECTIONS"}
 
 DURATIONS = {"1 day": "1d", "3 days": "3d", "1 week": "1w", "2 weeks": "2w", "1d": "1d", "3d": "3d", "1w": "1w", "2w": "2w", "": None}
 
 LIST_COLUMNS = {
     "format": ["Text", "Image", "Carousel", "Video", "Article", "Poll"],
-    "goal": ["Brand awareness", "Sales", "Engagement"],
-    "visibility": ["Public", "Connections only"],
+    "goal": list(GOAL_LABELS.values()),
     "poll_duration": ["1 day", "3 days", "1 week", "2 weeks"],
 }
 
 EXAMPLES = [
-    {"date": "2026-12-02", "time": "10:30", "format": "Text", "goal": "Sales", "caption": "VAT season again. Is your ERP doing the work, or are you?\n\nComment ERP and we'll send our year-end checklist.\n\n#ERP #UAE", "topic": "ERP & CRM", "industry": "Trading", "cta": "Comment ERP for the checklist", "visibility": "Public"},
-    {"date": "2026-12-03", "time": "13:00", "format": "Poll", "goal": "Engagement", "caption": "Quick one for school leaders in the UAE 👇\n\n#EdTech #UAE", "topic": "Education & LMS", "industry": "Education", "visibility": "Public", "poll_question": "What slows your LMS rollout most?", "poll_options": "Teacher training; Content; Parent apps; Budget", "poll_duration": "1 week"},
+    {"date": "2026-12-02", "time": "10:30", "format": "Text", "goal": "Sales", "caption": "VAT season again. Is your ERP doing the work, or are you?\n\nComment ERP and we'll send our year-end checklist.\n\n#ERP #UAE", "topic": "ERP & CRM", "industry": "Trading", "cta": "Comment ERP for the checklist"},
+    {"date": "2026-12-03", "time": "13:00", "format": "Poll", "goal": "Engagement", "caption": "Quick one for school leaders in the UAE 👇\n\n#EdTech #UAE", "topic": "Education & LMS", "industry": "Education", "poll_question": "What slows your LMS rollout most?", "poll_options": "Teacher training; Content; Parent apps; Budget", "poll_duration": "1 week"},
     {"date": "", "time": "", "format": "Article", "goal": "Brand awareness", "caption": "Our take on AI in UAE SMEs: where it pays off first.", "topic": "AI for business", "article_title": "AI in UAE SMEs: where it pays off first", "article_link": "https://avaibe.com/blog/ai-smes"},
 ]
 
@@ -178,7 +176,6 @@ def _check(row: dict) -> tuple[dict | None, list[str]]:
         problems.append("Goal is empty: pick Brand awareness, Sales or Engagement")
     else:
         body["goal"] = get(lambda: _pick(row.get("goal"), GOALS, "Goal"))
-    vis = get(lambda: _pick(row.get("visibility"), VISIBILITY, "Visibility"))
     caption = _text(row.get("caption"))
     if not caption:
         problems.append("Post text is empty")
@@ -210,7 +207,6 @@ def _check(row: dict) -> tuple[dict | None, list[str]]:
     body |= {
         "format": fmt,
         "caption": caption,
-        "visibility": vis,
         "topic": _text(row.get("topic")) or None,
         "industry": _text(row.get("industry")) or None,
         "cta": _text(row.get("cta")) or None,
@@ -236,7 +232,7 @@ def build_template() -> bytes:
     head_font = Font(bold=True, color="FFFFFF")
     head_fill = PatternFill("solid", fgColor="C4482A")
     wrap = Alignment(wrap_text=True, vertical="top")
-    widths = {"date": 13, "time": 11, "format": 12, "goal": 17, "caption": 60, "topic": 20, "industry": 16, "cta": 30, "visibility": 17}
+    widths = {"date": 13, "time": 11, "format": 12, "goal": 17, "caption": 60, "topic": 20, "industry": 16, "cta": 30}
 
     def posts_sheet(ws, rows):
         ws.append([c[1] for c in COLUMNS])

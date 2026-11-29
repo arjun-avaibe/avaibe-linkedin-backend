@@ -4,15 +4,14 @@
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from core.models import Account
-from core.tests.factories import as_owner
+from core.tests.factories import as_owner, make_account
 
 
 class AccountDocTests(TestCase):
     """Brand → Page checklist and Competitors: shared per account, validated, and fed to Claude."""
 
     def setUp(self):
-        self.acc = Account.objects.create(name="AVAIBE", kind="company")
+        self.acc = make_account(name="AVAIBE", kind="company")
         self.client = APIClient()
 
     def test_checklist_and_competitors(self):

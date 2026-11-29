@@ -20,21 +20,14 @@ snapshot someone typed in by hand, or a format/topic/time someone has set.
 import io
 import re
 from collections.abc import Iterable
-from datetime import UTC, date, datetime, time
+from datetime import date, datetime, time
 from typing import Any
 
 from django.db import transaction
 
 from core.common.timeutil import from_uae_local
-from core.models import (
-    PAGE_DAILY_FIELDS,
-    Account,
-    AccountDoc,
-    PageAudience,
-    PageDaily,
-    Post,
-    Snapshot,
-)
+from core.constants.posts import PAGE_DAILY_FIELDS
+from core.models import Account, PageAudience, PageDaily, Post, Snapshot
 from core.services import topics
 
 EXPORT_NOTE = "From LinkedIn export"
@@ -384,14 +377,5 @@ def import_file(account: Account, filename: str, data: bytes, exported_on: date 
             result.update(_upsert_daily(account, by_day))
             # Visitor demographics count page VIEWS over the export period, not people
             result.update(_import_demographics(account, sheets, "visitors", "Total views", as_of))
-        _record_import(account, kind, filename, as_of)
     return result
 
-
-LAST_IMPORTS = "last_imports"  # AccountDoc kind: when each export type was last imported (shown on the Data tabs)
-
-
-def _record_import(account: Account, kind: str, filename: str, as_of: date) -> None:
-    doc, _ = AccountDoc.objects.get_or_create(account=account, kind=LAST_IMPORTS, defaults={"data": {}})
-    doc.data = {**(doc.data or {}), kind: {"at": datetime.now(UTC).isoformat(), "exported_on": as_of.isoformat(), "file": filename}}
-    doc.save(update_fields=["data", "updated_at"])

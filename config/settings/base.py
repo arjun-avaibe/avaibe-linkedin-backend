@@ -38,8 +38,10 @@ DEBUG = False
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "")
 
 ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1")
+# The address(es) the React app is served from. The name is historical (it is set on Render): there is no CORS, because
+# the browser only ever talks to the app's own address (Vercel forwards /api to Render). It feeds the CSRF check:
+# only these origins may send changes.
 CORS_ORIGINS = env_list("CORS_ORIGINS", "http://localhost:5173")
-# Browser origins allowed to send changes (the React app). In development, also the local demo copy.
 CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS", ",".join(CORS_ORIGINS))
 
 INSTALLED_APPS = [
@@ -118,7 +120,7 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "core.services.auth.passwords.LetterAndNumberValidator"},
 ]
 
-# Sessions: httpOnly cookie, Lax (sent on the Microsoft redirect back, not on cross-site requests)
+# Django's own sessions: only the database screens (/admin) use them; the app signs in with tokens (docs/auth.md)
 SESSION_DAYS = int(os.getenv("SESSION_DAYS", "7"))
 SESSION_COOKIE_AGE = SESSION_DAYS * 86400
 SESSION_COOKIE_HTTPONLY = True

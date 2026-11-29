@@ -1,6 +1,6 @@
 """Analytics over stored posts and snapshots.
 
-Principles (from AGENTS.md / the assignment brief):
+Principles (from docs/product-brief.md):
 - Compare posts at the SAME checkpoint (e.g. all at 24h), never mixed ages.
 - Use medians, not averages.
 - Classify against AVAIBE's own history, per format where there is enough data.
@@ -11,7 +11,7 @@ Principles (from AGENTS.md / the assignment brief):
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import cached_property
 from statistics import median
 from typing import Any
@@ -19,15 +19,16 @@ from typing import Any
 from django.db.models import Prefetch
 
 from core.common.timeutil import DAYS, SLOT_LABELS, as_utc, now_utc, slot_label, to_uae
-from core.models import CHECKPOINT_HOURS, FORMATS, Post, PostAudience, Snapshot
-from core.serializers import (
+from core.constants.posts import CHECKPOINT_HOURS, FORMATS
+from core.models import Post, PostAudience, Snapshot
+from core.services import settings_store
+from core.services.analytics.metrics import (
     click_rate,
     engagement_rate,
     engagements,
     post_shares,
     post_summary,
 )
-from core.services import settings_store
 
 
 # Thresholds are editable on the Settings page (settings_store "performance")
@@ -143,6 +144,18 @@ def posts_queryset():
 
 def load_posts(account_id: int) -> list[Post]:
     return list(posts_queryset().filter(account_id=account_id).order_by("-published_at"))
+
+
+def in_range(posts: list, days: int | None = None, start: date | None = None, end: date | None = None) -> list:
+    """Posts published in the last `days` days, and/or between the UAE dates start and end (inclusive)."""
+    if days is not None:
+        since = now_utc() - timedelta(days=days)
+        posts = [p for p in posts if p.published_at >= since]
+    if start:
+        posts = [p for p in posts if to_uae(p.published_at).date() >= start]
+    if end:
+        posts = [p for p in posts if to_uae(p.published_at).date() <= end]
+    return posts
 
 
 def main_checkpoint(posts: list[Post]) -> str:
@@ -394,7 +407,6 @@ def best_slots(posts: list[Post], checkpoint: str) -> list[dict[str, Any]]:
     return out
 
 
-GROUP_KEYS = {"topic", "industry", "cta", "hashtag", "hashtag_combo", "keyword", "weekday", "format"}
 
 
 def groups(posts: list[Post], checkpoint: str, by: str) -> list[dict[str, Any]]:

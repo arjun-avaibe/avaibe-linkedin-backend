@@ -91,7 +91,7 @@ its first one (for example data loaded before sign-up existed), run on the lapto
 ```powershell
 # in server/, with DATABASE_URL=postgresql://... in .env.deploy (ignored by git)
 $env:DATABASE_URL = (Get-Content .env.deploy | Where-Object { $_ -match '^DATABASE_URL=' }).Substring(13)
-.\.venv\Scripts\python.exe manage.py create_owner --company <slug> --email you@avaibe.com --name "Your Name"
+.\.venv\Scripts\python.exe manage.py create_owner --company <slug> --email you@avaibe.com --name "First Last"
 Remove-Item Env:DATABASE_URL
 ```
 
@@ -114,5 +114,8 @@ Commit and push the repository that changed: Render redeploys on pushes to the b
 to the frontend repository. A change that needs both is pushed to both, backend first, so a new screen never calls an
 API that isn't live yet.
 
-The demo seed (`deploy-seed.ps1`, synthetic data through the local mock LinkedIn API) is only for a demo database;
-don't run it against the database real customers use.
+Database changes ship as migrations and run on the hosted database when Render starts the new version. Rehearse a
+migration on a copy of real data before pushing (docs/architecture.md, "Recipe: a model change").
+
+The demo data (`manage.py seed_demo_linkedin`, synthetic data from the local mock LinkedIn API) is for development
+only: never run it against the hosted database.
