@@ -2,7 +2,6 @@
 
 import io
 from datetime import date
-from unittest import mock
 
 from django.test import TestCase
 from rest_framework.test import APIClient
@@ -10,7 +9,7 @@ from rest_framework.test import APIClient
 from core.models import Account, Post, Snapshot
 from core.services.analytics import performance as analytics
 from core.services.imports import linkedin_export
-from core.tests.factories import EXPORTED, _post, content_file
+from core.tests.factories import EXPORTED, _post, as_owner, content_file
 
 
 class AnalyticsWithImportedPostsTests(TestCase):
@@ -32,7 +31,7 @@ class AnalyticsWithImportedPostsTests(TestCase):
 
     def test_api_import_and_edit_confirms_topic(self):
         client = APIClient()
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=False):
+        with as_owner():
             data = content_file([_post("https://www.linkedin.com/feed/update/urn:li:activity:77", "08/20/2026", "", "Your school LMS")])
             f = io.BytesIO(data)
             f.name = "avaibe_content_1794812594179.xls"
@@ -52,29 +51,24 @@ class AnalyticsWithImportedPostsTests(TestCase):
 
     def test_linkedin_export_saved_as_csv_gets_a_clear_message(self):
         client = APIClient()
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=False):
+        with as_owner():
             f = io.BytesIO(b"Date,Total followers,Organic followers" + bytes([10]) + b"11/01/2026,5,5" + bytes([10]))
             f.name = "followers.csv"
             res = client.post(f"/api/import/csv?account_id={self.acc.id}", {"file": f}, format="multipart")
             self.assertEqual(res.status_code, 400, res.content)
             self.assertIn("original Excel file", res.content.decode())
 
-    def test_company_export_into_a_profile_needs_confirmation(self):
+    def test_profiles_are_hidden(self):
+        """Founder and personal profiles are not part of the app for now: kept in the database, never shown."""
         founder = Account.objects.create(name="Founder", kind="founder", parent=self.acc)
         client = APIClient()
+        with as_owner():
+            ids = [a["id"] for a in client.get("/api/accounts").json()]
+            self.assertIn(self.acc.id, ids)
+            self.assertNotIn(founder.id, ids)
+            self.assertEqual(client.get(f"/api/analytics/meta?account_id={founder.id}").status_code, 404)
+        self.assertTrue(Account.objects.filter(id=founder.id).exists())  # not deleted
 
-        def upload(**extra):
-            f = io.BytesIO(content_file([_post("https://www.linkedin.com/feed/update/urn:li:activity:88", "08/21/2026", "", "Hello")]))
-            f.name = "avaibe_content_1794812594179.xls"
-            return client.post(f"/api/import/linkedin-export?account_id={founder.id}", {"files": [f], **extra}, format="multipart")
-
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=False):
-            res = upload()
-            self.assertEqual(res.status_code, 409, res.content)
-            self.assertFalse(Post.objects.filter(account=founder).exists())  # nothing saved without a yes
-            res = upload(confirm_profile="1")
-            self.assertEqual(res.status_code, 200, res.content)
-            self.assertEqual(Post.objects.filter(account=founder).count(), 1)
 
 class SuggestionDecisionTests(TestCase):
     """Do it / Later / Dismiss are shared by the team, and "Later" comes back after a week."""
@@ -94,7 +88,7 @@ class SuggestionDecisionTests(TestCase):
 
         run = AIRun.objects.create(account=self.acc, kind="ideas", model="m")  # decisions on Claude ideas need their run
         idea = f"ai:{run.id}:2"
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=False):
+        with as_owner():
             self.assertEqual(self._put("rule:tag-imported", "doing").status_code, 422)  # no "In progress" any more
             self.assertEqual(self._put("rule:tag-imported", "later").status_code, 200)
             self.assertEqual(self._put("rule:tag-imported", "done").json()["status"], "done")  # same row updated
@@ -137,7 +131,7 @@ class SimilarPostsTests(TestCase):
             {"key": "school", "text": "School leaders series", "topic": "Education & LMS"},
             {"key": "none", "text": "Ask founders to share posts"},
         ]
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=False):
+        with as_owner():
             r = client.post("/api/analytics/similar-posts", {"account_id": acc.id, "queries": q}, format="json")
         self.assertEqual(r.status_code, 200, r.content)
         res = r.json()["results"]

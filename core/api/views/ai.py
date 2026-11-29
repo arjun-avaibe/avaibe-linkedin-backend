@@ -7,7 +7,7 @@ from rest_framework.response import Response
 
 from core.api.errors import fail
 from core.api.params import int_param, parse
-from core.auth.permissions import check_account, for_viewer, require
+from core.auth.permissions import check_account, for_viewer
 from core.common.timeutil import as_utc
 from core.integrations import claude
 from core.models import Account, AIRun, PlannedPost
@@ -51,7 +51,6 @@ def ideas(request):
             "daily_limit": ai_ideas.DAILY_RUN_LIMIT,
         })
 
-    require(user, "editor")  # generating costs money: editors and above
     body = parse(GenerateIn, request.data)
     account = Account.objects.filter(id=body.account_id).first()
     if not account:
@@ -59,7 +58,7 @@ def ideas(request):
     check_account(user, account.id)
     focus = (body.focus or "").strip() or None
     try:
-        run = ai_ideas.generate_ideas(account, focus, None if user.dev else user.email)
+        run = ai_ideas.generate_ideas(account, focus, user.email)
     except claude.AIError as e:
         fail(400, for_viewer(user, str(e), e.owner_detail))
     return Response(_run_out(run), status=201)
@@ -82,14 +81,13 @@ def brand_trends(request):
             "daily_limit": ai_trends.DAILY_LIMIT,
         })
 
-    require(user, "editor")  # costs money: editors and above
     body = parse(TrendsIn, request.data)
     account = Account.objects.filter(id=body.account_id).first()
     if not account:
         fail(404, "Account not found")
     check_account(user, account.id)
     try:
-        run = ai_trends.find_trends(account, None if user.dev else user.email)
+        run = ai_trends.find_trends(account, user.email)
     except claude.AIError as e:
         fail(400, for_viewer(user, str(e), e.owner_detail))
     return Response(_run_out(run), status=201)
@@ -99,7 +97,6 @@ def brand_trends(request):
 def idea_to_draft(request, run_id: int, index: int):
     """Create a Publishing draft from a post idea's caption (it still needs approval)."""
     user = request.user
-    require(user, "editor")
     run = AIRun.objects.filter(id=run_id, status="ok").first()
     if not run:
         fail(404, "Ideas not found")
@@ -134,7 +131,6 @@ def post_assist(request):
             "runs_today": ai_assist.post_assist_runs_today(Account(id=account_id)),
             "daily_limit": ai_assist.POST_ASSIST_DAILY_LIMIT,
         })
-    require(user, "editor")  # costs money: editors and above
     body = parse(PostAssistIn, _form_data(request, ("focus", "details")))
     account = Account.objects.filter(id=body.account_id).first()
     if not account:
@@ -143,7 +139,7 @@ def post_assist(request):
     draft = body.model_dump(include={"format", "caption", "topic", "industry", "cta", "goal", "scheduled_at", "details", "media_attached"})
     try:
         attachment = _attachment(request)
-        run = ai_assist.post_assist(account, draft, (body.instructions or "").strip() or None, None if user.dev else user.email, attachment, list(dict.fromkeys(body.focus)))
+        run = ai_assist.post_assist(account, draft, (body.instructions or "").strip() or None, user.email, attachment, list(dict.fromkeys(body.focus)))
     except claude.AIError as e:
         fail(400, for_viewer(user, str(e), e.owner_detail))
     return Response(_run_out(run), status=201)
@@ -162,7 +158,6 @@ def post_chat(request):
             "daily_limit": ai_chat.POST_CHAT_DAILY_LIMIT,
             "session_limit": ai_chat.POST_CHAT_MAX_MESSAGES,
         })
-    require(user, "editor")  # costs money: editors and above
     body = parse(PostChatIn, _form_data(request, json_fields=("messages",)))
     account = Account.objects.filter(id=body.account_id).first()
     if not account:
@@ -172,7 +167,7 @@ def post_chat(request):
     history = [m.model_dump() for m in body.messages]
     try:
         attachment = _attachment(request)
-        run = ai_chat.post_chat(account, draft, history, None if user.dev else user.email, attachment, body.web_search)
+        run = ai_chat.post_chat(account, draft, history, user.email, attachment, body.web_search)
     except claude.AIError as e:
         fail(400, for_viewer(user, str(e), e.owner_detail))
     return Response(_run_out(run), status=201)
@@ -207,7 +202,6 @@ def compare_posts(request):
     from core.models import Post, Snapshot
 
     user = request.user
-    require(user, "editor")
     body = parse(ComparePostsIn, request.data)
     account = Account.objects.filter(id=body.account_id).first()
     if not account:
@@ -236,7 +230,7 @@ def compare_posts(request):
             "caption": (p.caption or "")[:3000],
         })
     try:
-        run = ai_compare.compare_posts(account, data, body.checkpoint, typical, None if user.dev else user.email)
+        run = ai_compare.compare_posts(account, data, body.checkpoint, typical, user.email)
     except claude.AIError as e:
         fail(400, for_viewer(user, str(e), e.owner_detail))
     return Response(_run_out(run), status=201)

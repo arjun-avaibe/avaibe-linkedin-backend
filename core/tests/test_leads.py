@@ -1,11 +1,11 @@
 """Leads API."""
 
-from unittest import mock
 
 from django.test import TestCase
 from rest_framework.test import APIClient
 
 from core.models import Account
+from core.tests.factories import as_owner
 
 
 class LeadsApiTests(TestCase):
@@ -16,7 +16,7 @@ class LeadsApiTests(TestCase):
         client = APIClient()
         body = {"account_id": acc.id, "received_on": "2026-11-10", "source": "company_post", "company": "Example School",
                 "in_uae": True, "role": "Principal", "decision_maker": True, "service": "LMS", "value_aed": 40000}
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=False):
+        with as_owner():
             r = client.post("/api/leads", body, format="json")
             self.assertEqual(r.status_code, 201, r.content)
             lead = r.json()

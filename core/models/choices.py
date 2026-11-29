@@ -9,10 +9,16 @@ FORMAT_CHOICES = [(f, f) for f in FORMATS]
 CHECKPOINT_HOURS = {"1h": 1, "6h": 6, "24h": 24, "48h": 48, "7d": 168}
 CHECKPOINT_CHOICES = [(c, c) for c in CHECKPOINT_HOURS]
 
-# Each includes the rights of the ones before it. Super admins also manage admins and other super admins.
-ROLES = ["viewer", "editor", "admin", "superadmin"]
-ROLE_LABELS = {"viewer": "Viewer", "editor": "Editor", "admin": "Admin", "superadmin": "Owner"}
-ROLE_CHOICES = [(r, ROLE_LABELS[r]) for r in ROLES]
+# Two roles per company. The super admin (shown as "Owner") is the one person companies.super_admin_id points at;
+# everyone else in the company is an admin. Super admin only: inviting and removing admins, adding and removing
+# LinkedIn pages, company settings and setup, and handing the role over.
+ROLES = ["admin", "superadmin"]
+ROLE_LABELS = {"admin": "Admin", "superadmin": "Owner"}
+
+# Sign-up details. "custom" lets the person type their own (users.gender_custom).
+GENDERS = ["female", "male", "custom"]
+GENDER_CHOICES = [(g, g.capitalize()) for g in GENDERS]
+MIN_SIGNUP_AGE = 16
 
 PLANNED_STATUSES = ["draft", "approved", "publishing", "published", "failed", "missed"]
 # Formats in the publishing queue, and the tracking format each becomes once posted

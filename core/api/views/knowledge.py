@@ -18,7 +18,7 @@ from rest_framework.response import Response
 
 from core.api.errors import NO_CONTENT, fail
 from core.api.params import int_param, parse
-from core.auth.permissions import allowed_account_ids, check_account, require
+from core.auth.permissions import allowed_account_ids, check_account
 from core.common.timeutil import as_utc
 from core.models import Account, Company, KnowledgeSource
 from core.schemas.knowledge import KnowledgeIn
@@ -46,7 +46,7 @@ def _out(s: KnowledgeSource, chunks: int | None = None, full: bool = False) -> d
 
 
 def _email(user) -> str | None:
-    return None if user.dev else user.email
+    return user.email
 
 
 def _check_targets(user, account_ids: list[int]) -> list[int]:
@@ -75,7 +75,7 @@ def _company(user, account_id: int | None) -> int | None:
 def _get(user, source_id: int, to_change: bool = False) -> KnowledgeSource:
     """A source this person may see (any of its accounts allowed, or company-wide); to change it, all of them."""
     s = KnowledgeSource.objects.prefetch_related("accounts").filter(id=source_id).first()
-    if not s or not (user.is_superadmin or s.company_id == user.company_id):
+    if not s or s.company_id != user.company_id:
         fail(404, "Source not found")
     ids = {a.id for a in s.accounts.all()}
     allowed = set(allowed_account_ids(user))
@@ -96,7 +96,6 @@ def sources(request):
         items = [_out(s, s.n) for s in rows]
         return Response({"sources": items, "total_chunks": sum(i["chunks"] for i in items), "max_chars": knowledge.MAX_CHARS})
 
-    require(user, "editor")
     upload = request.FILES.get("file")
     try:
         if upload:
@@ -126,7 +125,6 @@ def source_detail(request, source_id: int):
     user = request.user
     if request.method == "GET":
         return Response(_out(_get(user, source_id), full=True))
-    require(user, "editor")
     s = _get(user, source_id, to_change=True)
     if request.method == "DELETE":
         s.delete()

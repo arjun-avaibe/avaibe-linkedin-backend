@@ -7,10 +7,10 @@ from core.models import AIRun
 from core.services.ai.ideas import DAILY_RUN_LIMIT
 
 
-def usage_summary() -> dict:
-    """This month's Claude usage across all accounts."""
+def usage_summary(company_id: int) -> dict:
+    """This month's Claude usage across one company's accounts."""
     start = to_uae(now_utc()).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    qs = AIRun.objects.filter(created_at__gte=start, status__in=["ok", "error"])
+    qs = AIRun.objects.filter(created_at__gte=start, status__in=["ok", "error"], account__company_id=company_id)
     ok = qs.filter(status="ok")
     total = sum((r.cost_usd for r in ok), Decimal(0))
     return {

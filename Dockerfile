@@ -1,6 +1,7 @@
 # Production image for the Django API. Build: docker build -t avaibe-linkedin-backend .
 # Run:  docker run --env-file .env.production -p 8000:8000 avaibe-linkedin-backend
-# Needs DJANGO_SECRET_KEY, DATABASE_URL and ALLOWED_HOSTS (config/settings/prod.py stops at start-up without them).
+# Needs DJANGO_SECRET_KEY, DATABASE_URL, ALLOWED_HOSTS, FRONTEND_URL, EMAIL_HOST and DEFAULT_FROM_EMAIL
+# (config/settings/prod.py stops at start-up without them).
 FROM python:3.14-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -16,6 +17,7 @@ RUN pip install -r requirements.txt
 COPY . .
 # Static files (the admin's CSS/JS) are collected at build time; WhiteNoise serves them
 RUN DJANGO_SECRET_KEY=build-only DATABASE_URL=sqlite:////tmp/build.db ALLOWED_HOSTS=localhost \
+    FRONTEND_URL=https://build.invalid EMAIL_HOST=build.invalid DEFAULT_FROM_EMAIL=build@build.invalid \
     python manage.py collectstatic --noinput \
  && useradd --create-home --uid 1000 app \
  && mkdir -p /app/uploads && chown -R app /app/uploads

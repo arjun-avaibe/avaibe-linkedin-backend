@@ -14,7 +14,7 @@ from rest_framework.response import Response
 
 from core.api.errors import fail
 from core.api.params import int_param
-from core.auth.permissions import check_account, require
+from core.auth.permissions import check_account
 from core.common.timeutil import as_utc, to_uae
 from core.models import (
     Account,
@@ -62,7 +62,6 @@ def import_linkedin_export(request):
     """One or more files exported from LinkedIn page analytics (content, followers, visitors).
     Optional exported_on (YYYY-MM-DD); otherwise read from LinkedIn's file name, else today."""
     user = request.user
-    require(user, "editor")
     account_id = int_param(request, "account_id", required=True)
     account = Account.objects.filter(id=account_id).first()
     if account is None:
@@ -99,7 +98,6 @@ def import_linkedin_export(request):
 @api_view(["POST"])
 def import_csv(request):
     user = request.user
-    require(user, "editor")
     account_id = int_param(request, "account_id", required=True)
     if not Account.objects.filter(id=account_id).exists():
         fail(404, "Account not found")

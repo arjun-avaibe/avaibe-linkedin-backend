@@ -1,6 +1,6 @@
-"""Invite-only sign-up.
+"""Joining an existing company by invitation.
 
-A super admin invites a company's first admin; admins invite their own team. The invitation link carries a random
+A company's super admin invites admins. The invitation link carries a random
 token (shown once, to the person who invited); only its SHA-256 hash is stored. Opening the link lets the invited
 person choose a name and password, which creates their user. Signing in with Microsoft with the invited email
 accepts it too. A new invitation for the same email replaces any earlier pending one.
@@ -19,28 +19,26 @@ from core.services.auth.passwords import set_password
 from core.services.auth.tokens import hash_token
 
 
-def pending(company_id: int | None):
-    """Open invitations for a company (company_id None: super admin invitations), newest first."""
+def pending(company_id: int):
+    """Open invitations for a company, newest first."""
     return Invitation.objects.filter(
         company_id=company_id, accepted_at__isnull=True, revoked_at__isnull=True, expires_at__gt=now_utc()
     ).select_related("invited_by")
 
 
-def create(email: str, company: Company | None, role: str, can_switch_accounts: bool, invited_by: int | None) -> tuple[Invitation, str]:
-    """A new invitation and its one-time token (put it in the link; it can't be read back later)."""
+def create(email: str, company: Company, invited_by: int | None) -> tuple[Invitation, str]:
+    """A new admin invitation and its one-time token (put it in the link; it can't be read back later)."""
     email = email.strip().lower()
-    if (company is None) != (role == "superadmin"):
-        raise AuthError("bad_role", "Owners cannot be assigned to a company, and other roles require one")
-    if User.objects.filter(email__iexact=email).exists():
-        raise AuthError("exists", "An account with this email already exists", status=409)
+    existing = User.objects.filter(email__iexact=email).first()
+    if existing is not None and existing.company_id:
+        raise AuthError("exists", "This person already belongs to a company", status=409)
+    # Someone with an account but no company accepts in the app (accept_signed_in) instead of signing up
     raw = secrets.token_urlsafe(32)
     with transaction.atomic():
-        pending(company.id if company else None).filter(email=email).update(revoked_at=now_utc())
+        pending(company.id).filter(email=email).update(revoked_at=now_utc())
         inv = Invitation.objects.create(
             email=email,
             company=company,
-            role=role,
-            can_switch_accounts=can_switch_accounts or role in ("admin", "superadmin"),
             token_hash=hash_token(raw),
             invited_by_id=invited_by,
             expires_at=now_utc() + timedelta(days=INVITATION_DAYS),
@@ -68,18 +66,18 @@ def find(raw: str) -> Invitation:
         raise AuthError("used_invite", "This invitation has already been used. Sign in to continue.", status=410)
     if as_utc(inv.expires_at) <= now_utc():
         raise AuthError("expired_invite", "This invitation has expired. Request a new invitation.", status=410)
-    if inv.company_id and not inv.company.is_active:
+    if not inv.company.is_active:
         raise AuthError("company_disabled", "Access for this company has been suspended.", status=403)
     return inv
 
 
-def _create_user(inv: Invitation, name: str | None, password: str | None) -> User:
+def _create_user(inv: Invitation, details: dict, password: str | None, name: str | None = None) -> User:
+    full = f"{details.get('first_name', '')} {details.get('last_name', '')}".strip()
     user = User(
         email=inv.email,
-        name=(name or "").strip() or None,
-        role=inv.role,
+        name=full or (name or "").strip() or None,
+        **details,
         company=inv.company,
-        can_switch_accounts=inv.can_switch_accounts,
         created_by_id=inv.invited_by_id,
         updated_by_id=inv.invited_by_id,
     )
@@ -97,12 +95,40 @@ def _create_user(inv: Invitation, name: str | None, password: str | None) -> Use
     return user
 
 
-def accept(raw: str, name: str, password: str) -> User:
-    """Sign-up from an invitation link: create the user with a password."""
+def accept(raw: str, details: dict, password: str) -> User:
+    """Sign-up from an invitation link: create the user with their details and a password."""
     with transaction.atomic():
         inv = find(raw)
         Invitation.objects.select_for_update().filter(id=inv.id).first()  # one acceptance at a time
-        return _create_user(inv, name, password)
+        if User.objects.filter(email__iexact=inv.email).exists():
+            raise AuthError("exists", "You already have an account. Sign in to accept this invitation.", status=409)
+        return _create_user(inv, details, password)
+
+
+def for_email(email: str):
+    """Open invitations for an email, newest first (shown to a signed-in person who has no company yet)."""
+    return (
+        Invitation.objects.select_related("company", "invited_by")
+        .filter(email__iexact=email, accepted_at__isnull=True, revoked_at__isnull=True, expires_at__gt=now_utc(), company__is_active=True)
+        .order_by("-created_at")
+    )
+
+
+def accept_signed_in(user: User, invitation_id: int) -> User:
+    """A signed-in person without a company accepts an invitation sent to their email: they join as an admin."""
+    with transaction.atomic():
+        user = User.objects.select_for_update().get(id=user.id)
+        if user.company_id:
+            raise AuthError("has_company", "You already belong to a company", status=409)
+        inv = for_email(user.email).filter(id=invitation_id).select_for_update(of=("self",)).first()
+        if inv is None:
+            raise AuthError("invalid_invite", "This invitation is no longer valid. Ask for a new one.", status=404)
+        user.company = inv.company
+        user.updated_by_id = inv.invited_by_id
+        user.save(update_fields=["company", "updated_by", "updated_at"])
+        inv.accepted_at, inv.accepted_user = now_utc(), user
+        inv.save(update_fields=["accepted_at", "accepted_user"])
+    return user
 
 
 def accept_for_microsoft(email: str, name: str | None) -> User | None:
@@ -113,7 +139,7 @@ def accept_for_microsoft(email: str, name: str | None) -> User | None:
         .order_by("-created_at")
         .first()
     )
-    if inv is None or (inv.company_id and not inv.company.is_active):
+    if inv is None or not inv.company.is_active:
         return None
     with transaction.atomic():
-        return _create_user(inv, name, None)
+        return _create_user(inv, {}, None, name=name)

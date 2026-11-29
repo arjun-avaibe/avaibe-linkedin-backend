@@ -6,7 +6,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from core.api.params import int_param, parse
-from core.auth.permissions import check_account, require
+from core.auth.permissions import check_account
 from core.common.timeutil import as_utc, now_utc
 from core.models import SuggestionDecision
 from core.schemas.analytics import DecisionIn
@@ -35,7 +35,6 @@ def decisions(request):
         suggestion_decisions.tidy(account_id)
         return Response([_out(d) for d in SuggestionDecision.objects.filter(account_id=account_id)])
 
-    require(user, "editor")
     body = parse(DecisionIn, request.data)
     check_account(user, body.account_id)
     if body.status is None:
@@ -47,7 +46,7 @@ def decisions(request):
         defaults={
             "status": body.status,
             "until": now_utc() + timedelta(days=LATER_DAYS) if body.status == "later" else None,
-            "decided_by": None if user.dev else user.email,
+            "decided_by": user.email,
         },
     )
     return Response(_out(d))

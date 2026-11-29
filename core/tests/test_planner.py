@@ -1,13 +1,13 @@
 """Publishing queue: planned post formats, publishing, and the Excel plan import."""
 
 import io
-from unittest import mock
 
 import openpyxl
 from django.test import TestCase
 from rest_framework.test import APIClient
 
 from core.models import Account, Post
+from core.tests.factories import as_owner
 
 
 class PlannedFormatTests(TestCase):
@@ -25,7 +25,7 @@ class PlannedFormatTests(TestCase):
         from core.models import PlannedPost
         from core.services import publishing as publisher
 
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=False):
+        with as_owner():
             r = self._create(scheduled_at="2030-01-01T06:00:00Z").json()  # a text post, but no LinkedIn connection
             self.assertTrue(r["by_hand"])
             self.assertFalse(r["manual"])
@@ -37,21 +37,21 @@ class PlannedFormatTests(TestCase):
     def test_publish_now_works_after_the_planned_time_passed(self):
         from core.models import PlannedPost
 
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=False):
+        with as_owner():
             pid = self._create().json()["id"]
             PlannedPost.objects.filter(id=pid).update(scheduled_at="2020-01-01T06:00:00Z")
             self.assertEqual(self.client.post(f"/api/planner/{pid}/approve").status_code, 400)  # can't schedule into the past
             self.assertEqual(self.client.post(f"/api/planner/{pid}/approve", {"now": True}, format="json").status_code, 200)
 
     def test_editing_an_approved_post_needs_approval_again(self):
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=False):
+        with as_owner():
             pid = self._create(scheduled_at="2030-01-01T06:00:00Z").json()["id"]
             self.assertEqual(self.client.post(f"/api/planner/{pid}/approve").status_code, 200)
             r = self.client.put(f"/api/planner/{pid}", {"account_id": self.acc.id, "caption": "Changed", "goal": "brand"}, format="json")
             self.assertEqual((r.status_code, r.json()["status"]), (200, "draft"))
 
     def test_goal_is_required_and_kept(self):
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=False):
+        with as_owner():
             r = self.client.post("/api/planner", {"account_id": self.acc.id, "caption": "Hello"}, format="json")
             self.assertEqual(r.status_code, 422)
             self.assertEqual(self._create(goal="nonsense").status_code, 422)
@@ -60,7 +60,7 @@ class PlannedFormatTests(TestCase):
 
     def test_carousel_slides_are_kept_with_the_post(self):
         slides = [{"headline": "5 signs your LMS is too old", "body": ""}, {"headline": "1. Teachers export to Excel", "body": "Every week."}]
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=False):
+        with as_owner():
             r = self._create(format="carousel", details={"document_title": "LMS signs", "slides": slides, "carousel_theme": "dark", "carousel_accent": "#4F46E5"})
             self.assertEqual(r.status_code, 201, r.content)
             self.assertEqual(r.json()["details"]["slides"], slides)
@@ -74,7 +74,7 @@ class PlannedFormatTests(TestCase):
         from core.models import PlannedPost
         from core.services import publishing as publisher
 
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=False):
+        with as_owner():
             # Poll needs a question and 2-4 options of up to 30 characters
             self.assertEqual(self._create(format="poll", details={"question": "Which?"}).status_code, 422)
             self.assertEqual(self._create(format="poll", details={"question": "Which?", "options": ["a"]}).status_code, 422)
@@ -138,7 +138,7 @@ class PlanImportTests(TestCase):
         return self.client.post(f"/api/planner/import{q}", {"file": self._file(rows)}, format="multipart")
 
     def test_template_has_dropdown_sheets(self):
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=False):
+        with as_owner():
             wb = openpyxl.load_workbook(io.BytesIO(self.client.get("/api/planner/import/template").content))
         self.assertEqual(wb.sheetnames, ["Posts", "How to fill", "Example"])
         self.assertEqual(wb["Posts"]["C1"].value, "Format")
@@ -152,7 +152,7 @@ class PlanImportTests(TestCase):
             ["", "", "Poll", "Engagement", "Vote!", None, None, None, None, None, None, "Best day?", "Mon; Tue; Wed", "3 days"],
             ["", "", "Image", "", "No goal"],
         ]
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=False):
+        with as_owner():
             check = self._post(rows).json()
             self.assertEqual((check["ready"], check["errors"], check["created"]), (2, 2, 0))
             self.assertEqual(PlannedPost.objects.count(), 0)  # checking never saves

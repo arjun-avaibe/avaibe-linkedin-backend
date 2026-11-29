@@ -14,8 +14,19 @@ from core.services.auth import AuthError
 MAX_LENGTH = 128  # Argon2 accepts longer, but a cap stops someone sending megabytes to hash
 
 
+class LetterAndNumberValidator:
+    """A password needs at least one letter and one number (settings.AUTH_PASSWORD_VALIDATORS)."""
+
+    def validate(self, password: str, user=None) -> None:
+        if not (any(c.isalpha() for c in password) and any(c.isdigit() for c in password)):
+            raise ValidationError("Password must include both letters and numbers.", code="password_letter_and_number")
+
+    def get_help_text(self) -> str:
+        return "Your password must include both letters and numbers."
+
+
 def check_rules(password: str, user: User | None = None) -> None:
-    """Raise AuthError("weak_password") with every rule it breaks (length, too common, all numbers, like the email)."""
+    """Raise AuthError("weak_password") with every rule it breaks (length, letters and numbers, like the name or email)."""
     if len(password) > MAX_LENGTH:
         raise AuthError("weak_password", f"Password must be {MAX_LENGTH} characters or fewer")
     try:

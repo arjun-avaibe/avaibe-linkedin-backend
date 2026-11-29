@@ -4,7 +4,7 @@ from rest_framework.response import Response
 
 from core.api.errors import NO_CONTENT, fail
 from core.api.params import choice_param, int_param, parse
-from core.auth.permissions import allowed_account_ids, check_account, require
+from core.auth.permissions import allowed_account_ids, check_account
 from core.common.timeutil import now_utc
 from core.models import CHECKPOINT_HOURS, FORMATS, Account, Post, PostAudience, Snapshot
 from core.schemas.posts import PostAudienceIn, PostIn, SnapshotIn
@@ -40,7 +40,6 @@ def _save_post(fn):
 def posts(request):
     user = request.user
     if request.method == "POST":
-        require(user, "editor")
         body = parse(PostIn, request.data)
         if not Account.objects.filter(id=body.account_id).exists():
             fail(404, "Account not found")
@@ -82,7 +81,6 @@ def post_detail(request, post_id: int):
     user = request.user
     if request.method == "GET":
         return Response(post_out(_get_post(post_id, user)))
-    require(user, "editor")
     p = _get_post(post_id, user)
     if request.method == "DELETE":
         p.delete()
@@ -106,7 +104,6 @@ def post_detail(request, post_id: int):
 @api_view(["PUT", "DELETE"])
 def snapshot(request, post_id: int, checkpoint: str):
     user = request.user
-    require(user, "editor")
     cp = _checkpoint(checkpoint)
     p = _get_post(post_id, user)
     existing = Snapshot.objects.filter(post=p, checkpoint=cp).first()
@@ -130,7 +127,6 @@ def snapshot(request, post_id: int, checkpoint: str):
 def audience(request, post_id: int):
     """Replace the post's audience breakdown with the rows given (empty list clears it)."""
     user = request.user
-    require(user, "editor")
     p = _get_post(post_id, user)
     body = parse(PostAudienceIn, request.data)
     seen: set[tuple[str, str]] = set()

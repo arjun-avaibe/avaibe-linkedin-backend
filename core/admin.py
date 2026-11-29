@@ -71,8 +71,8 @@ class LinkedInConnectionAdmin(admin.ModelAdmin):
 
 @admin.register(User)
 class UserAdmin(admin.ModelAdmin):
-    list_display = ("email", "name", "company", "role", "can_switch_accounts", "is_active", "last_login")
-    list_filter = ("role", "is_active", "can_switch_accounts", "company")
+    list_display = ("email", "name", "company", "role", "is_active", "is_staff", "last_login")
+    list_filter = ("is_active", "is_staff", "company")
     search_fields = ("email", "name")
     exclude = ("password",)  # hashes only; passwords are set by the person, never here
     readonly_fields = ("last_login", "created_at", "created_by", "updated_at", "updated_by")
@@ -80,10 +80,11 @@ class UserAdmin(admin.ModelAdmin):
 
 @admin.register(Company)
 class CompanyAdmin(admin.ModelAdmin):
-    list_display = ("name", "slug", "country", "is_active", "created_at", "created_by")
+    list_display = ("name", "slug", "super_admin", "country", "is_active", "created_at", "created_by")
     list_filter = ("is_active", "country")
     search_fields = ("name", "slug")
-    readonly_fields = ("created_at", "created_by", "updated_at", "updated_by")
+    # Changed in the app with "Transfer ownership", which keeps it within the company's own people
+    readonly_fields = ("super_admin", "created_at", "created_by", "updated_at", "updated_by")
 
 
 class ReadOnlyAdmin(admin.ModelAdmin):
@@ -105,8 +106,8 @@ class AuthSessionAdmin(ReadOnlyAdmin):
 
 @admin.register(Invitation)
 class InvitationAdmin(ReadOnlyAdmin):
-    list_display = ("email", "company", "role", "invited_by", "created_at", "expires_at", "accepted_at", "revoked_at")
-    list_filter = ("role", "company")
+    list_display = ("email", "company", "invited_by", "created_at", "expires_at", "accepted_at", "revoked_at")
+    list_filter = ("company",)
     search_fields = ("email",)
     exclude = ("token_hash",)
 

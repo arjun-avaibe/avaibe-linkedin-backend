@@ -7,7 +7,7 @@ from rest_framework.response import Response
 
 from core.api.errors import NO_CONTENT, fail
 from core.api.params import int_param, parse
-from core.auth.permissions import allowed_account_ids, check_account, require
+from core.auth.permissions import allowed_account_ids, check_account
 from core.common.timeutil import as_utc, now_utc, to_uae
 from core.models import Account, Lead, Post
 from core.schemas.leads import LeadIn
@@ -82,7 +82,6 @@ def _apply(x: Lead, body: LeadIn, user) -> None:
 def leads(request):
     user = request.user
     if request.method == "POST":
-        require(user, "editor")
         body = parse(LeadIn, request.data)
         if not Account.objects.filter(id=body.account_id).exists():
             fail(404, "Account not found")
@@ -101,7 +100,6 @@ def leads(request):
 @api_view(["PUT", "DELETE"])
 def lead_detail(request, lead_id: int):
     user = request.user
-    require(user, "editor")
     x = Lead.objects.select_related("post", "via_account").filter(id=lead_id).first()
     if not x or x.account_id not in allowed_account_ids(user):
         fail(404, "Lead not found")
@@ -120,7 +118,6 @@ def lead_detail(request, lead_id: int):
 def lead_replied(request, lead_id: int):
     """One click: the team has replied to this lead now (only the first reply is recorded)."""
     user = request.user
-    require(user, "editor")
     x = Lead.objects.select_related("post", "via_account").filter(id=lead_id).first()
     if not x or x.account_id not in allowed_account_ids(user):
         fail(404, "Lead not found")

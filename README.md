@@ -53,7 +53,7 @@ This opens three windows: the Django API (port 8000), the publishing scheduler, 
 | Publishing scheduler | `.\.venv\Scripts\python manage.py run_scheduler` |
 | Front end (in `frontend/`) | `npm run dev` |
 | Database changes after updating models | `.\.venv\Scripts\python manage.py makemigrations` then `migrate` |
-| Admin login in local mode | `.\.venv\Scripts\python manage.py createsuperuser` |
+| Database screens (/admin) for an existing account | `.\.venv\Scripts\python manage.py grant_staff you@company.com` |
 | Tests (SQLite, never your `.env` database) | `.\.venv\Scripts\python manage.py test` |
 | Lint (same as CI) | `.\.venv\Scripts\ruff check .` |
 uff check .` |
@@ -69,7 +69,7 @@ rule (checked by a test) and step-by-step recipes for endpoints and models.
 |---|---|
 | `config/settings/` | `base.py` plus `dev.py` (manage.py default), `prod.py` (gunicorn/Docker/Render), `test.py`; values come from the environment / `.env` |
 | `core/api/` | HTTP layer: routes (`urls.py`, the paths the React app calls) and thin views, one module per area |
-| `core/auth/` | Session sign-in (Microsoft Entra ID), roles, account access |
+| `core/auth/` | Sign-in (email + password, Microsoft Entra ID), the two roles, account access |
 | `core/models/` | Database models, one module per area (accounts, posts, publishing, users, ai, leads...) |
 | `core/schemas/` | Request validation (Pydantic) |
 | `core/services/` | Business logic: analytics, Claude features, imports, publishing, LinkedIn sync, calendar |
@@ -95,9 +95,9 @@ rule (checked by a test) and step-by-step recipes for endpoints and models.
   - **When LinkedIn is busy** (HTTP 429/503, or it can't be reached), nothing is posted and no error is shown. The post shows "Waiting for LinkedIn" with a countdown, and the scheduler tries again automatically after 2, 5, 10, 20 and 30 minutes, or longer if LinkedIn asks. After 6 tries (about 67 minutes) it stops and shows when to try again. If LinkedIn kept answering "too many requests", its daily limit was probably reached, so the wait runs until LinkedIn's reset at midnight UTC (04:00 UAE). A post changed, un-approved or deleted during the wait is never posted automatically.
   - **When LinkedIn may have accepted the post** (a timeout or a 500/502/504 after sending), the app never retries automatically. It asks the team to check the profile after 5 minutes, to avoid a duplicate post.
   - Connecting a profile while LinkedIn is busy shows "try again in about N minutes".
-- **Access:** Microsoft sign-in (invite-only), roles Viewer < Editor < Approver < Admin, and "can switch accounts" per
-  person. People without it only see the default account. All enforced by the API, with CSRF protection.
-  **Local mode** (no sign-in, everyone admin) until `MS_TENANT_ID`, `MS_CLIENT_ID` and `MS_CLIENT_SECRET` are set.
+- **Access:** everyone signs in with a real account (email + password, or Microsoft). "Create an account" makes a new
+  company with its creator as the super admin ("Owner"); colleagues join by invitation as admins. One super admin per
+  company, who can transfer ownership to an admin. All enforced by the API, with CSRF protection (docs/auth.md).
   Setup for IT: `docs/microsoft-signin-setup.md`.
 - **Strategy ideas (Claude):** on the Suggestions page. Claude reads the account's own numbers plus Settings → Brand & knowledge and proposes 5–8 ideas: posts, campaigns, outreach, brand, SEO/AEO and sales. Each idea has why (with the evidence cited), how it can boost or lower outreach, effort, confidence and how to measure it. A post idea can become a Publishing draft, which still needs approval. Every run is logged with its token cost, and each account is limited to 20 successful runs a day.
   - To switch it on, add `ANTHROPIC_API_KEY=…` to `server/.env` and restart. Optionally set `CLAUDE_MODEL` (default `claude-opus-5-5`).
@@ -115,7 +115,7 @@ rule (checked by a test) and step-by-step recipes for endpoints and models.
 ## Before hosting
 
 - Set `DJANGO_DEBUG=false`, a strong `DJANGO_SECRET_KEY`, `ALLOWED_HOSTS`, `COOKIE_SECURE=true` and the HTTPS origins.
-- Configure Microsoft sign-in, so local mode is off.
+- Configure the email settings (SMTP), so "Create an account" and "Forgot password?" can send their links.
 - Run `python manage.py collectstatic`, serve with a production server (e.g. gunicorn/waitress behind HTTPS), and
   run `run_scheduler` as a service.
 - Back up the database regularly.

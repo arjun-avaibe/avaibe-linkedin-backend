@@ -118,11 +118,14 @@ class Command(BaseCommand):
                 if r["key"] in settings_store.VALIDATORS
             ])
             for r in data["users"]:
-                u = User(id=r["id"], email=r["email"].lower(), name=r["name"], role=r["role"],
-                         company=None if r["role"] == "superadmin" else company,
-                         can_switch_accounts=r["can_switch_accounts"], is_active=r["active"], last_login=r["last_login_at"])
+                u = User(id=r["id"], email=r["email"].lower(), name=r["name"], company=company,
+                         is_active=r["active"], last_login=r["last_login_at"])
                 u.set_unusable_password()  # Microsoft sign-in only
                 u.save()
+            # The longest-standing legacy owner (else admin, else anyone) becomes the company's super admin
+            legacy = sorted(data["users"], key=lambda r: ({"superadmin": 0, "admin": 1}.get(r["role"], 2), r["id"]))
+            if legacy:
+                Company.objects.filter(id=company.id).update(super_admin_id=legacy[0]["id"])
 
             # Keep the original timestamps (auto_now fields were set to "now" on insert)
             for model, table, cols in [

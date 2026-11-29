@@ -1,4 +1,4 @@
-# Render Blueprint: the Django API for the hosted DEMO (synthetic data only).
+# Render Blueprint: the Django API (real accounts: sign-up, sign-in, invitations, password reset).
 # In Render: New → Blueprint → pick this repository. Values marked sync: false are typed in Render's dashboard,
 # never committed. See DEPLOY.md.
 services:
@@ -28,5 +28,21 @@ services:
         value: "true"
       - key: BEHIND_PROXY
         value: "true"
-      - key: READ_ONLY_WITHOUT_SIGNIN # sign-in is off on the demo: the API refuses every change
-        value: "true"
+      # Two proxies stand in front of the app: Vercel (sets X-Forwarded-For to the visitor's address, overwriting any
+      # value the visitor sent) and Render (adds Vercel's address). The visitor is the 2nd entry from the right.
+      - key: TRUSTED_PROXY_COUNT
+        value: "2"
+      - key: FRONTEND_URL # the Vercel address, e.g. https://avaibe-linkedin-demo.vercel.app (links in emails open it)
+        sync: false
+      # Outgoing email (sign-up confirmation, invitations, password reset). Required: the API won't start without
+      # EMAIL_HOST and DEFAULT_FROM_EMAIL. Use an email-sending service's SMTP details (see DEPLOY.md, section Email).
+      - key: EMAIL_HOST
+        sync: false
+      - key: EMAIL_PORT
+        value: "587"
+      - key: EMAIL_HOST_USER
+        sync: false
+      - key: EMAIL_HOST_PASSWORD
+        sync: false
+      - key: DEFAULT_FROM_EMAIL # e.g. AVAIBE <no-reply@avaibe.com>; must be an address the mail server may send from
+        sync: false

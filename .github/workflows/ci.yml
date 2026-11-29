@@ -43,5 +43,8 @@ jobs:
           DJANGO_SETTINGS_MODULE: config.settings.prod
           DJANGO_SECRET_KEY: ci-only-not-secret-0123456789-abcdefghijklmnopqrstuvwxyz
           ALLOWED_HOSTS: example.com
+          FRONTEND_URL: https://app.example.com
+          EMAIL_HOST: smtp.example.com
+          DEFAULT_FROM_EMAIL: no-reply@example.com
           COOKIE_SECURE: "true"
         run: python manage.py check --deploy

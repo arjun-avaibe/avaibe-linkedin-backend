@@ -7,7 +7,12 @@ cookies and responses. See docs/auth.md.
   POST logout             ends this device's session, clears the cookies
   GET  invitation?token=  what an invitation link is for (email, company, role) before signing up
   POST signup             accept an invitation: name + password -> signed in
+  POST register           self-service sign-up (personal details): emails a confirmation link (same reply whatever the email)
+  GET  register/check     what a confirmation link is for, before confirming
+  POST register/confirm   confirm the email: creates the person (no company yet) -> signed in
+  POST invitations/<id>/accept   a signed-in person without a company joins the one that invited them
   POST password           change your own password (signs out your other devices)
+  POST account/delete     delete your own account (a super admin: with the whole company), then sign out
   GET  microsoft          start Microsoft sign-in;  GET callback: Microsoft sends the browser back here
 """
 
@@ -27,14 +32,15 @@ from rest_framework.response import Response
 from core.api.errors import fail
 from core.api.params import parse
 from core.auth.authentication import current_from_request, enforce_csrf, user_from_token
+from core.auth.client_ip import client_ip
 from core.auth.cookies import ACCESS_COOKIE, REFRESH_COOKIE, clear_tokens, set_tokens
 from core.auth.microsoft import SCOPES, msal_app
 from core.auth.permissions import allowed_account_ids, default_account_id
 from core.common.timeutil import as_utc, now_utc
-from core.conf import ADMIN_EMAILS, FRONTEND_URL, MS_REDIRECT_URI, auth_enabled, email_configured, microsoft_configured
+from core.conf import FRONTEND_URL, MS_REDIRECT_URI, dev_links, email_configured, microsoft_configured, signup_enabled
 from core.models import AuthFlow, User
-from core.schemas.auth import LoginIn, PasswordChangeIn, PasswordResetIn, PasswordResetRequestIn, SignupIn
-from core.services.auth import AuthError, invitations, resets, sessions, signin, tokens
+from core.schemas.auth import DeleteAccountIn, LoginIn, PasswordChangeIn, PasswordResetIn, PasswordResetRequestIn, RegisterIn, SignupIn, TokenIn
+from core.services.auth import AuthError, account_deletion, invitations, resets, sessions, signin, signups, tokens
 
 log = logging.getLogger("auth")
 
@@ -72,27 +78,39 @@ def _public(methods):
 @authentication_classes([])
 @permission_classes([AllowAny])
 def me(request):
-    methods = {"password": True, "microsoft": microsoft_configured(), "password_reset": email_configured()}
+    methods = {
+        "password": True,
+        "microsoft": microsoft_configured(),
+        "password_reset": email_configured() or dev_links(),
+        "signup": signup_enabled(),
+    }
     user = current_from_request(request._request)
     if user is None:
-        return Response({"enabled": True, "methods": methods, "user": None})
-    has_password = False
-    if user.id is not None:
-        has_password = User.objects.filter(id=user.id).only("password").first().has_usable_password()
+        return Response({"methods": methods, "user": None})
+    row = User.objects.get(id=user.id)
     return Response(
         {
-            "enabled": auth_enabled(),
             "methods": methods,
             "user": {
                 "id": user.id,
                 "email": user.email,
                 "name": user.name,
+                "first_name": row.first_name,
+                "last_name": row.last_name,
+                "date_of_birth": row.date_of_birth.isoformat() if row.date_of_birth else None,
+                "gender": row.gender,
+                "gender_custom": row.gender_custom,
+                "phone": row.phone,
                 "role": user.role,
-                "can_switch_accounts": user.switcher,
-                "dev": user.dev,
-                "has_password": has_password,
+                "has_password": row.has_usable_password(),
                 "company": {"id": user.company_id, "name": user.company_name} if user.company_id else None,
             },
+            # Without a company: the invitations waiting for this email, to accept in the app
+            "invitations": (
+                [{"id": i.id, "company": i.company.name, "invited_by": i.invited_by.email if i.invited_by_id else None} for i in invitations.for_email(user.email)]
+                if user.company_id is None
+                else []
+            ),
             "allowed_account_ids": allowed_account_ids(user),
             "default_account_id": default_account_id(user),
         }
@@ -106,7 +124,7 @@ def me(request):
 def login(request):
     body = parse(LoginIn, request.data)
     try:
-        issued = signin.sign_in(body.email, body.password, _ua(request))
+        issued = signin.sign_in(body.email, body.password, _ua(request), client_ip(request))
     except AuthError as e:
         _auth_fail(e)
     resp = Response({"signed_in": True})
@@ -143,8 +161,6 @@ def logout(request):
 @api_view(["POST"])
 def change_password(request):
     me = request.user
-    if me.dev:
-        fail(400, "Passwords cannot be changed while sign-in is disabled")
     body = parse(PasswordChangeIn, request.data)
     user = User.objects.get(id=me.id)
     try:
@@ -154,14 +170,24 @@ def change_password(request):
     return Response({"changed": True})
 
 
+@api_view(["POST"])
+def delete_account(request):
+    body = parse(DeleteAccountIn, request.data)
+    try:
+        result = account_deletion.delete_account(request.user.id, body.password, body.company_name)
+    except AuthError as e:
+        _auth_fail(e)
+    django_logout(request._request)  # the /admin session, if any
+    resp = Response(result)
+    clear_tokens(resp)
+    return resp
+
+
 # ------------------------------------------------------------------ signed-in devices
 
 
 def _signed_in(request):
-    me = request.user
-    if me.dev:
-        fail(400, "Sessions are not available while sign-in is disabled")
-    return me
+    return request.user
 
 
 @api_view(["GET"])
@@ -211,19 +237,80 @@ def invitation(request):
         inv = invitations.find(request.query_params.get("token", ""))
     except AuthError as e:
         _auth_fail(e)
-    return Response({"email": inv.email, "role": inv.role, "company": inv.company.name if inv.company_id else None})
+    return Response({"email": inv.email, "role": "admin", "company": inv.company.name})
 
 
 @_public(["POST"])
 def signup(request):
     body = parse(SignupIn, request.data)
     try:
-        user = invitations.accept(body.token, body.name, body.password)
+        user = invitations.accept(body.token, body.details(), body.password)
     except AuthError as e:
         _auth_fail(e)
     resp = Response({"signed_in": True}, status=201)
     set_tokens(resp, tokens.start_session(user, "password", _ua(request)))
     return resp
+
+
+# ------------------------------------------------------------------ self-service sign-up
+
+
+def _with_dev_link(data: dict, link: str | None) -> dict:
+    """Local development without a mail server: hand the link to the screen (see core.conf.dev_links)."""
+    if link and dev_links():
+        data["dev_link"] = link
+    return data
+
+
+def _signup_open():
+    if not signup_enabled():
+        fail(403, "New accounts can only be created by invitation. Contact your administrator.")
+
+
+@_public(["POST"])
+def register(request):
+    """Always the same reply when the details are acceptable, whether or not the email has an account."""
+    _signup_open()
+    if not (email_configured() or dev_links()):
+        fail(400, "Accounts cannot be created right now because email is not set up. Contact the site administrator.")
+    body = parse(RegisterIn, request.data)
+    try:
+        link = signups.request(body.details(), body.email, body.password, client_ip(request))
+    except AuthError as e:
+        _auth_fail(e)
+    return Response(_with_dev_link({"requested": True, "email": body.email}, link))
+
+
+@_public(["GET"])
+def register_check(request):
+    try:
+        row = signups.find(request.query_params.get("token", ""))
+    except AuthError as e:
+        _auth_fail(e)
+    return Response({"email": row.email, "first_name": row.first_name, "last_name": row.last_name})
+
+
+@_public(["POST"])
+def register_confirm(request):
+    _signup_open()
+    body = parse(TokenIn, request.data)
+    try:
+        issued = signups.confirm(body.token, _ua(request))
+    except AuthError as e:
+        _auth_fail(e)
+    resp = Response({"signed_in": True}, status=201)
+    set_tokens(resp, issued)
+    return resp
+
+
+@api_view(["POST"])
+def invitation_accept(request, invitation_id: int):
+    """A signed-in person without a company accepts an invitation sent to their email."""
+    try:
+        invitations.accept_signed_in(User.objects.get(id=request.user.id), invitation_id)
+    except AuthError as e:
+        _auth_fail(e)
+    return Response({"joined": True})
 
 
 # ------------------------------------------------------------------ forgotten password
@@ -232,11 +319,14 @@ def signup(request):
 @_public(["POST"])
 def password_reset_request(request):
     """Always the same reply, whether or not the email has an account."""
-    if not email_configured():
+    if not (email_configured() or dev_links()):
         fail(400, "Password reset by email is not available. Contact your administrator.")
     body = parse(PasswordResetRequestIn, request.data)
-    resets.request(body.email)
-    return Response({"requested": True})
+    try:
+        link = resets.request(body.email, client_ip(request))
+    except AuthError as e:
+        _auth_fail(e)
+    return Response(_with_dev_link({"requested": True}, link))
 
 
 @_public(["GET"])
@@ -290,8 +380,6 @@ def _microsoft_user(claims: dict) -> tuple[User | None, str | None]:
     if not email:
         return None, "no_email"
     user = User.objects.select_related("company").filter(email__iexact=email).first()
-    if user is None and email in ADMIN_EMAILS:
-        user = User.objects.create_user(email, name=claims.get("name"), role="superadmin", can_switch_accounts=True)
     if user is None:
         user = invitations.accept_for_microsoft(email, claims.get("name"))
     if user is None:
@@ -338,5 +426,5 @@ def callback(request):
     resp = HttpResponseRedirect(next_url or FRONTEND_URL)
     set_tokens(resp, tokens.start_session(user, "microsoft", _ua(request)))
     if next_url:  # the Django admin screens use their own session
-        django_login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+        django_login(request, user, backend="core.auth.admin_backend.AdminSignInBackend")
     return resp

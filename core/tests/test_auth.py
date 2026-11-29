@@ -1,9 +1,12 @@
-"""Sign-in, tokens, invitations, companies, roles, account access and the read-only demo mode."""
+"""Sign-in, tokens, invitations, the two roles (one super admin per company, admins), transfer of ownership, and
+keeping companies apart."""
 
+import io
 from datetime import timedelta
 from unittest import mock
 
 import jwt
+from django.core.management import call_command
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -14,19 +17,18 @@ from core.models import Account, AuthSession, Company, Invitation, RefreshToken,
 from core.tests.factories import sign_in
 
 PASSWORD = "lime-harbour-42-sunset"
+DETAILS = {"first_name": "Sara", "last_name": "Khan", "date_of_birth": "1994-03-21", "gender": "female", "phone": "+971 50 123 4567"}
 
 
 class AuthTestCase(TestCase):
     def setUp(self):
-        on = mock.patch("core.auth.authentication.auth_enabled", return_value=True)
-        on.start()
-        self.addCleanup(on.stop)
         self.company = Company.objects.get_or_create(slug="avaibe", defaults={"name": "AVAIBE"})[0]
         self.acc = Account.objects.create(name="AVAIBE", kind="company", company=self.company)
-        self.superadmin = User.objects.create_user("super@avaibe.com", role="superadmin", can_switch_accounts=True)
-        self.admin = User.objects.create_user("admin@avaibe.com", PASSWORD, role="admin", company=self.company)
-        self.editor = User.objects.create_user("editor@avaibe.com", role="editor", company=self.company)
-        self.viewer = User.objects.create_user("viewer@avaibe.com", role="viewer", company=self.company)
+        self.owner = User.objects.create_user("owner@avaibe.com", PASSWORD, company=self.company)
+        self.admin = User.objects.create_user("admin@avaibe.com", PASSWORD, company=self.company)
+        self.admin2 = User.objects.create_user("admin2@avaibe.com", company=self.company)
+        Company.objects.filter(id=self.company.id).update(super_admin=self.owner)
+        self.company.refresh_from_db()
 
     def as_user(self, user):
         return sign_in(APIClient(), user)
@@ -37,57 +39,125 @@ class AuthTestCase(TestCase):
 
 
 class RolesAndSecurityTests(AuthTestCase):
-    """Who may manage whom, and that the rules hold on the server (not just in the screens)."""
+    """Two roles, enforced on the server (not just in the screens)."""
 
-    def member(self, u, **kw):
-        return {"email": u.email, "role": u.role, "can_switch_accounts": False, "active": True, **kw}
+    def test_team_shape_one_super_admin_and_a_list_of_admins(self):
+        team = self.as_user(self.admin).get("/api/team").json()
+        self.assertEqual(team["company_id"], self.company.id)
+        self.assertEqual(team["super_admin_id"], self.owner.id)
+        self.assertEqual(sorted(team["admin_ids"]), sorted([self.admin.id, self.admin2.id]))
+        self.assertEqual({m["email"]: m["role"] for m in team["members"]}["owner@avaibe.com"], "superadmin")
+        me = self.as_user(self.admin).get("/api/auth/me").json()["user"]
+        self.assertEqual(me["role"], "admin")
 
-    def test_admins_manage_viewers_and_editors_only(self):
-        c = self.as_user(self.admin)
-        self.assertEqual(c.put(f"/api/team/{self.viewer.id}", self.member(self.viewer, role="editor"), format="json").status_code, 200)
-        # can't promote to admin, can't touch a super admin, can't invite an admin
-        self.assertEqual(c.put(f"/api/team/{self.editor.id}", self.member(self.editor, role="admin"), format="json").status_code, 403)
-        self.assertEqual(c.put(f"/api/team/{self.superadmin.id}", self.member(self.superadmin, role="viewer"), format="json").status_code, 404)
-        self.assertEqual(c.post("/api/team", {"email": "new@avaibe.com", "role": "admin"}, format="json").status_code, 403)
-        r = c.post("/api/team", {"email": "new@avaibe.com", "role": "editor"}, format="json")
+    def test_only_the_super_admin_invites_and_removes_admins(self):
+        a = self.as_user(self.admin)
+        self.assertEqual(a.post("/api/team", {"email": "new@avaibe.com"}, format="json").status_code, 403)
+        self.assertEqual(a.delete(f"/api/team/{self.admin2.id}").status_code, 403)
+        self.assertEqual(a.post(f"/api/team/{self.admin.id}/transfer-ownership").status_code, 403)
+
+        o = self.as_user(self.owner)
+        r = o.post("/api/team", {"email": "new@avaibe.com"}, format="json")
         self.assertEqual(r.status_code, 201)
         self.assertIn("/signup?token=", r.json()["link"])
         self.assertFalse(User.objects.filter(email="new@avaibe.com").exists())  # an invitation, not an account yet
+        self.assertEqual(o.delete(f"/api/team/{self.owner.id}").status_code, 400)  # not yourself
+        v = self.as_user(self.admin2)
+        self.assertEqual(o.delete(f"/api/team/{self.admin2.id}").status_code, 204)
+        self.assertEqual(v.get("/api/accounts").status_code, 401)  # removed: access ends at once
+        kept = User.objects.get(id=self.admin2.id)
+        self.assertEqual((kept.company_id, kept.role), (None, None))  # the account stays, without the company
 
-    def test_nobody_changes_their_own_role_and_one_super_admin_always_remains(self):
-        c = self.as_user(self.superadmin)
-        self.assertEqual(c.put(f"/api/team/{self.superadmin.id}", self.member(self.superadmin, role="viewer"), format="json").status_code, 400)
-        self.assertEqual(c.delete(f"/api/team/{self.superadmin.id}").status_code, 400)
-        # a super admin without a company can't be given a company role
-        c2 = self.as_user(User.objects.create_user("super2@avaibe.com", role="superadmin"))
-        self.assertEqual(c2.put(f"/api/team/{self.superadmin.id}", self.member(self.superadmin, role="admin"), format="json").status_code, 400)
-        # a company admin can be promoted, keeping their company
-        self.assertEqual(c.put(f"/api/team/{self.admin.id}", self.member(self.admin, role="superadmin"), format="json").status_code, 200)
+    def test_transfer_ownership_swaps_the_roles_and_keeps_created_fields(self):
+        before = {u.id: (u.created_by_id, u.created_at) for u in User.objects.all()}
+        company_created = (self.company.created_by_id, self.company.created_at)
 
-    def test_lower_roles_are_refused_on_the_server(self):
-        v = self.as_user(self.viewer)
-        self.assertEqual(v.get("/api/accounts").status_code, 200)  # viewers can read
-        self.assertEqual(v.post("/api/planner", {"account_id": self.acc.id, "caption": "x", "goal": "brand"}, format="json").status_code, 403)
-        self.assertEqual(v.get("/api/team").status_code, 403)
-        e = self.as_user(self.editor)
-        self.assertEqual(e.put("/api/settings/brand", {}, format="json").status_code, 403)
-        self.assertEqual(APIClient().get("/api/accounts").status_code, 401)  # nobody signed in
-        self.assertEqual(self.as_user(self.admin).get("/api/companies").status_code, 403)  # super admins only
+        r = self.as_user(self.owner).post(f"/api/team/{self.admin.id}/transfer-ownership")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["super_admin_id"], self.admin.id)
+        self.assertEqual(self.as_user(self.admin).get("/api/auth/me").json()["user"]["role"], "superadmin")
+        self.assertEqual(self.as_user(self.owner).get("/api/auth/me").json()["user"]["role"], "admin")
 
-    def test_database_screens_are_super_admin_only(self):
-        self.assertFalse(self.admin.is_staff)
-        self.assertTrue(self.superadmin.is_staff)
+        company = Company.objects.get(id=self.company.id)
+        self.assertEqual((company.created_by_id, company.created_at), company_created)
+        self.assertEqual(company.updated_by_id, self.owner.id)
+        for u in User.objects.all():
+            self.assertEqual((u.created_by_id, u.created_at), before[u.id])  # never changes
+        self.assertEqual(User.objects.get(id=self.admin.id).updated_by_id, self.owner.id)
+        self.assertEqual(User.objects.get(id=self.owner.id).updated_by_id, self.owner.id)
+
+        # The previous super admin is now an admin: they can't hand it back themselves
+        self.assertEqual(self.as_user(self.owner).post(f"/api/team/{self.owner.id}/transfer-ownership").status_code, 403)
+        self.assertEqual(self.as_user(self.admin).post(f"/api/team/{self.owner.id}/transfer-ownership").status_code, 200)
+
+    def test_transfer_only_within_the_company(self):
+        other = Company.objects.create(name="Elsewhere", slug="elsewhere")
+        stranger = User.objects.create_user("s@elsewhere.test", company=other)
+        o = self.as_user(self.owner)
+        self.assertEqual(o.post(f"/api/team/{stranger.id}/transfer-ownership").status_code, 404)
+        self.assertEqual(o.post(f"/api/team/{self.owner.id}/transfer-ownership").status_code, 400)
+        self.assertEqual(o.delete(f"/api/team/{stranger.id}").status_code, 404)
+
+    def test_super_admin_only_actions_are_refused_for_admins(self):
+        a = self.as_user(self.admin)
+        self.assertEqual(a.post("/api/accounts", {"name": "Second page", "kind": "company"}, format="json").status_code, 403)
+        self.assertEqual(a.put(f"/api/accounts/{self.acc.id}", {"name": "x", "kind": "company"}, format="json").status_code, 403)
+        self.assertEqual(a.put("/api/settings/brand", {}, format="json").status_code, 403)
+        self.assertEqual(a.put("/api/company", {"name": "Renamed"}, format="json").status_code, 403)
+        self.assertEqual(a.put("/api/team/default-account/set", {"default_account_id": self.acc.id}, format="json").status_code, 403)
+        self.assertEqual(a.get(f"/api/linkedin/auth-url?account_id={self.acc.id}").status_code, 403)
+        # Everyday work is open to admins
+        self.assertEqual(a.get("/api/accounts").status_code, 200)
+        r = a.post("/api/planner", {"account_id": self.acc.id, "caption": "x", "goal": "brand"}, format="json")
+        self.assertEqual(r.status_code, 201)
+        # The super admin can do the setup
+        o = self.as_user(self.owner)
+        self.assertEqual(o.put("/api/company", {"name": "AVAIBE Technologies"}, format="json").status_code, 200)
+        self.assertEqual(o.post("/api/accounts", {"name": "Second page", "kind": "company"}, format="json").json()["company_id"], self.company.id)
+        self.assertEqual(o.post("/api/accounts", {"name": "Founder", "kind": "founder"}, format="json").status_code, 422)  # company pages only
+
+    def test_nobody_gets_in_without_signing_in(self):
+        self.assertEqual(APIClient().get("/api/accounts").status_code, 401)
+        self.assertEqual(APIClient().post("/api/planner", {"account_id": self.acc.id, "caption": "x", "goal": "brand"}, format="json").status_code, 401)
+        self.assertIsNone(APIClient().get("/api/auth/me").json()["user"])
+
+    def test_companies_never_see_each_other(self):
+        other = Company.objects.create(name="Gulf Schools", slug="gulf-schools")
+        head = User.objects.create_user("head@gsg.example", company=other)
+        Company.objects.filter(id=other.id).update(super_admin=head)
+        c = self.as_user(head)
+        self.assertEqual(c.get("/api/accounts").json(), [])  # none of AVAIBE's accounts
+        self.assertEqual(c.get(f"/api/accounts/{self.acc.id}/page-daily").status_code, 404)
+        self.assertEqual(c.get("/api/settings").json()["company_id"], other.id)
+        self.assertEqual({m["email"] for m in c.get("/api/team").json()["members"]}, {"head@gsg.example"})
+        self.assertEqual(c.get("/api/company").json()["name"], "Gulf Schools")
+        # pausing the company (staff, in /admin) signs its people out at once
+        Company.objects.filter(id=other.id).update(is_active=False)
+        self.assertEqual(c.get("/api/accounts").status_code, 401)
+
+    def test_create_owner_for_a_company_without_one(self):
+        from django.core.management.base import CommandError
+
+        legacy = Company.objects.create(name="Legacy Co", slug="legacy")
+        call_command("create_owner", company="legacy", email="Boss@Legacy.test", name="Boss", password=PASSWORD, stdout=io.StringIO())
+        boss = User.objects.get(email="boss@legacy.test")
+        self.assertEqual((boss.company_id, boss.role), (legacy.id, "superadmin"))
+        self.assertEqual(self.login("boss@legacy.test", PASSWORD)[1].status_code, 200)
+        with self.assertRaises(CommandError):  # already has an owner: use Transfer ownership
+            call_command("create_owner", company="legacy", email="two@legacy.test", password=PASSWORD, stdout=io.StringIO())
+        Company.objects.create(name="Weak Co", slug="weak")
+        with self.assertRaises(CommandError):  # weak password: no account is made
+            call_command("create_owner", company="weak", email="x@weak.test", password="12345", stdout=io.StringIO())
+        self.assertFalse(User.objects.filter(email="x@weak.test").exists())
+
+    def test_database_screens_are_staff_only(self):
         c = APIClient()
-        c.force_login(self.admin)  # the /admin screens keep Django's own session
+        c.force_login(self.owner)  # the /admin screens keep Django's own session
         self.assertNotEqual(c.get("/admin/core/user/").status_code, 200)
-
-    def test_open_demo_is_read_only(self):
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=False), mock.patch.dict("os.environ", {"READ_ONLY_WITHOUT_SIGNIN": "true"}):
-            c = APIClient()
-            self.assertEqual(c.get("/api/accounts").status_code, 200)
-            r = c.post("/api/planner", {"account_id": self.acc.id, "caption": "x", "goal": "brand"}, format="json")
-            self.assertEqual(r.status_code, 403)
-            self.assertIn("read-only", r.content.decode())
+        call_command("grant_staff", "owner@avaibe.com", stdout=io.StringIO())
+        self.assertTrue(User.objects.get(id=self.owner.id).is_staff)
+        c.force_login(User.objects.get(id=self.owner.id))
+        self.assertEqual(c.get("/admin/core/user/").status_code, 200)
 
 
 class PasswordAndTokenTests(AuthTestCase):
@@ -112,7 +182,7 @@ class PasswordAndTokenTests(AuthTestCase):
 
     @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.Argon2PasswordHasher"])
     def test_passwords_are_stored_as_argon2id_hashes(self):
-        u = User.objects.create_user("hash@avaibe.com", PASSWORD, role="viewer", company=self.company)
+        u = User.objects.create_user("hash@avaibe.com", PASSWORD, company=self.company)
         self.assertTrue(u.password.startswith("argon2$argon2id$"))
         self.assertNotIn(PASSWORD, u.password)
         self.assertTrue(u.check_password(PASSWORD))
@@ -151,11 +221,9 @@ class PasswordAndTokenTests(AuthTestCase):
         self.assertEqual(replay.get("/api/accounts").status_code, 401)
 
     def test_turning_someone_off_ends_their_access_at_once(self):
-        v = self.as_user(self.viewer)
+        v = self.as_user(self.admin2)
         self.assertEqual(v.get("/api/accounts").status_code, 200)
-        a = self.as_user(self.admin)
-        body = {"email": self.viewer.email, "role": "viewer", "can_switch_accounts": False, "active": False}
-        self.assertEqual(a.put(f"/api/team/{self.viewer.id}", body, format="json").status_code, 200)
+        User.objects.filter(id=self.admin2.id).update(is_active=False)  # staff, in the database screens
         self.assertEqual(v.get("/api/accounts").status_code, 401)
 
     def test_forged_or_expired_access_tokens_are_refused(self):
@@ -191,26 +259,27 @@ class PasswordAndTokenTests(AuthTestCase):
 
 class InvitationTests(AuthTestCase):
     def test_invite_then_sign_up(self):
-        link = self.as_user(self.admin).post("/api/team", {"email": "Sara@avaibe.com", "role": "editor"}, format="json").json()
+        link = self.as_user(self.owner).post("/api/team", {"email": "Sara@avaibe.com"}, format="json").json()
         token = link["token"]
         self.assertFalse(Invitation.objects.filter(token_hash=token).exists())  # only the hash is stored
 
         c = APIClient()
         info = c.get(f"/api/auth/invitation?token={token}").json()
-        self.assertEqual(info, {"email": "sara@avaibe.com", "role": "editor", "company": "AVAIBE"})
-        weak = c.post("/api/auth/signup", {"token": token, "name": "Sara", "password": "12345678"}, format="json")
+        self.assertEqual(info, {"email": "sara@avaibe.com", "role": "admin", "company": "AVAIBE"})
+        weak = c.post("/api/auth/signup", {**DETAILS, "token": token, "password": "12345678"}, format="json")
         self.assertEqual(weak.status_code, 400)
-        r = c.post("/api/auth/signup", {"token": token, "name": "Sara", "password": PASSWORD}, format="json")
+        r = c.post("/api/auth/signup", {**DETAILS, "token": token, "password": PASSWORD}, format="json")
         self.assertEqual(r.status_code, 201)
         u = User.objects.get(email="sara@avaibe.com")
-        self.assertEqual((u.role, u.company_id, u.created_by_id), ("editor", self.company.id, self.admin.id))
+        self.assertEqual((u.role, u.company_id, u.created_by_id), ("admin", self.company.id, self.owner.id))
+        self.assertEqual((u.name, u.phone, str(u.date_of_birth), u.gender), ("Sara Khan", "+971501234567", "1994-03-21", "female"))
         self.assertEqual(c.get("/api/auth/me").json()["user"]["email"], "sara@avaibe.com")  # signed in straight away
-        again = APIClient().post("/api/auth/signup", {"token": token, "name": "X", "password": PASSWORD}, format="json")
+        again = APIClient().post("/api/auth/signup", {**DETAILS, "token": token, "password": PASSWORD}, format="json")
         self.assertEqual(again.status_code, 410)  # one use only
 
     def test_a_new_link_replaces_the_old_one_and_expired_links_fail(self):
-        a = self.as_user(self.admin)
-        first = a.post("/api/team", {"email": "sam@avaibe.com", "role": "viewer"}, format="json").json()
+        a = self.as_user(self.owner)
+        first = a.post("/api/team", {"email": "sam@avaibe.com"}, format="json").json()
         second = a.post(f"/api/team/invitations/{first['id']}/renew").json()
         c = APIClient()
         self.assertEqual(c.get(f"/api/auth/invitation?token={first['token']}").status_code, 404)
@@ -219,41 +288,14 @@ class InvitationTests(AuthTestCase):
         self.assertEqual(c.get(f"/api/auth/invitation?token={second['token']}").status_code, 410)
 
 
-class CompanyTests(AuthTestCase):
-    def test_super_admin_creates_a_company_and_invites_its_admin(self):
-        s = self.as_user(self.superadmin)
-        r = s.post("/api/companies", {"name": "Gulf Schools Group", "country": "AE", "industry": "Education"}, format="json")
-        self.assertEqual(r.status_code, 201)
-        co = r.json()
-        self.assertEqual((co["slug"], co["created_by"]), ("gulf-schools-group", "super@avaibe.com"))
-        self.assertEqual(s.post("/api/companies", {"name": "gulf schools group"}, format="json").status_code, 409)
-
-        inv = s.post(f"/api/team?company_id={co['id']}", {"email": "head@gsg.example", "role": "admin"}, format="json")
-        self.assertEqual(inv.status_code, 201)
-        c = APIClient()
-        c.post("/api/auth/signup", {"token": inv.json()["token"], "name": "Head", "password": PASSWORD}, format="json")
-        self.assertEqual(c.get("/api/accounts").json(), [])  # sees none of AVAIBE's accounts
-        self.assertEqual(c.get(f"/api/accounts/{self.acc.id}/page-daily").status_code, 404)
-        self.assertEqual(c.put(f"/api/team/{self.viewer.id}", {"email": "viewer@avaibe.com", "role": "editor"}, format="json").status_code, 404)
-        self.assertEqual({m["email"] for m in c.get("/api/team").json()["members"]}, {"head@gsg.example"})
-
-        # pausing the company signs its people out at once
-        self.assertEqual(s.put(f"/api/companies/{co['id']}", {"is_active": False}, format="json").status_code, 200)
-        self.assertEqual(c.get("/api/accounts").status_code, 401)
-
-    def test_new_accounts_belong_to_the_admins_company(self):
-        r = self.as_user(self.admin).post("/api/accounts", {"name": "Founder", "kind": "founder"}, format="json")
-        self.assertEqual(r.json()["company_id"], self.company.id)
-
-
 class SetupDetailTests(AuthTestCase):
-    """Setting names and platform-wide usage are for owners; everyone else gets a plain message."""
+    """Setting names and usage are for the super admin; admins get a plain message."""
 
     def test_ai_not_configured_message_depends_on_role(self):
         body = {"account_id": self.acc.id, "format": "text", "caption": "Hi"}
         with mock.patch("core.integrations.claude.configured", return_value=False):
             admin = self.as_user(self.admin).post("/api/ai/post-assist", body, format="json").json()["detail"]
-            owner = self.as_user(self.superadmin).post("/api/ai/post-assist", body, format="json").json()["detail"]
+            owner = self.as_user(self.owner).post("/api/ai/post-assist", body, format="json").json()["detail"]
         self.assertNotIn("ANTHROPIC_API_KEY", admin)
         self.assertIn("Contact the platform owner", admin)
         self.assertIn("ANTHROPIC_API_KEY", owner)
@@ -261,7 +303,7 @@ class SetupDetailTests(AuthTestCase):
     def test_claude_status_hides_key_hint_and_usage_from_admins(self):
         with mock.patch("core.api.views.settings.ANTHROPIC_API_KEY", "sk-test-abcdefgh"):
             admin = self.as_user(self.admin).get("/api/settings/claude").json()
-            owner = self.as_user(self.superadmin).get("/api/settings/claude").json()
+            owner = self.as_user(self.owner).get("/api/settings/claude").json()
         self.assertIsNone(admin["key_hint"])
         self.assertIsNone(admin["usage"])
         self.assertIn("daily_limit_per_account", admin)
@@ -271,7 +313,7 @@ class SetupDetailTests(AuthTestCase):
     def test_linkedin_config_lists_missing_settings_to_owners_only(self):
         with mock.patch("core.api.views.linkedin.LINKEDIN_CLIENT_ID", ""):
             admin = self.as_user(self.admin).get("/api/linkedin/config").json()
-            owner = self.as_user(self.superadmin).get("/api/linkedin/config").json()
+            owner = self.as_user(self.owner).get("/api/linkedin/config").json()
         self.assertFalse(admin["configured"])
         self.assertEqual(admin["missing"], [])
         self.assertIn("LINKEDIN_CLIENT_ID", owner["missing"])
@@ -309,7 +351,7 @@ class SessionListTests(AuthTestCase):
     def test_cannot_touch_another_persons_session(self):
         from core.services.auth import tokens
 
-        theirs = tokens.start_session(User.objects.get(id=self.editor.id), "password", "")
+        theirs = tokens.start_session(User.objects.get(id=self.admin2.id), "password", "")
         c = self.as_user(self.admin)
         self.assertEqual(c.delete(f"/api/auth/sessions/{theirs.session.id}").status_code, 404)
         self.assertEqual(c.delete("/api/auth/sessions/not-a-uuid").status_code, 404)
@@ -335,7 +377,7 @@ class InvitationEmailTests(AuthTestCase):
     invitation still works and the link is shown to copy."""
 
     def invite(self, email="new.editor@school.test"):
-        return self.as_user(self.admin).post("/api/team", {"email": email, "role": "editor", "can_switch_accounts": False}, format="json")
+        return self.as_user(self.owner).post("/api/team", {"email": email}, format="json")
 
     def test_invitation_is_emailed(self):
         from django.core import mail
@@ -357,7 +399,7 @@ class InvitationEmailTests(AuthTestCase):
         from django.core import mail
 
         inv_id = self.invite().json()["id"]
-        renewed = self.as_user(self.admin).post(f"/api/team/invitations/{inv_id}/renew").json()
+        renewed = self.as_user(self.owner).post(f"/api/team/invitations/{inv_id}/renew").json()
         self.assertTrue(renewed["email_sent"])
         self.assertEqual(len(mail.outbox), 2)
         self.assertIn(renewed["link"], mail.outbox[1].body)
@@ -452,14 +494,337 @@ class PasswordResetTests(AuthTestCase):
         raw = self.token_from_email()
         PasswordReset.objects.update(expires_at=now_utc() - timedelta(minutes=1))
         self.assertEqual(APIClient().get(f"/api/auth/password-reset/check?token={raw}").status_code, 410)
-        User.objects.filter(id=self.editor.id).update(is_active=False)
+        User.objects.filter(id=self.admin2.id).update(is_active=False)
         from django.core import mail
 
         before = len(mail.outbox)
-        self.ask("editor@avaibe.com")
+        self.ask("admin2@avaibe.com")
         self.assertEqual(len(mail.outbox), before)
 
     @override_settings(EMAIL_HOST="")
     def test_unavailable_without_a_mail_server(self):
         self.assertEqual(self.ask("admin@avaibe.com").status_code, 400)
         self.assertFalse(APIClient().get("/api/auth/me").json()["methods"]["password_reset"])
+
+
+class IpLimitTests(AuthTestCase):
+    """Limits per network catch one source trying many accounts, which the per-email lockout can't see."""
+
+    def fail_from(self, ip, n, start=0):
+        for i in range(start, start + n):
+            c = APIClient(REMOTE_ADDR=ip)
+            c.post("/api/auth/login", {"email": f"person{i}@avaibe.com", "password": "Welcome2026!"}, format="json")
+
+    def test_many_accounts_from_one_network_are_blocked(self):
+        with mock.patch("core.services.auth.ratelimit.LIMITS", {"signin_failed": (3, timedelta(minutes=15)), "reset_requested": (10, timedelta(hours=1))}):
+            self.fail_from("203.0.113.7", 3)
+            blocked = APIClient(REMOTE_ADDR="203.0.113.7").post("/api/auth/login", {"email": "admin@avaibe.com", "password": PASSWORD}, format="json")
+            self.assertEqual(blocked.status_code, 429)
+            self.assertIn("this network", blocked.json()["detail"])
+            # Another network is unaffected, and the account itself was never locked
+            ok = APIClient(REMOTE_ADDR="198.51.100.9").post("/api/auth/login", {"email": "admin@avaibe.com", "password": PASSWORD}, format="json")
+            self.assertEqual(ok.status_code, 200)
+
+    def test_the_address_is_not_stored(self):
+        from core.models import RateEvent
+
+        self.fail_from("203.0.113.7", 1)
+        row = RateEvent.objects.get()
+        self.assertNotIn("203.0.113.7", row.ip_hash)
+        self.assertEqual(len(row.ip_hash), 64)
+
+    @override_settings(EMAIL_HOST="smtp.test.invalid", DEFAULT_FROM_EMAIL="x@test.invalid", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_reset_requests_limited_per_network(self):
+        with mock.patch("core.services.auth.resets._in_background", side_effect=lambda fn: fn()), mock.patch(
+            "core.services.auth.ratelimit.LIMITS", {"signin_failed": (20, timedelta(minutes=15)), "reset_requested": (2, timedelta(hours=1))}
+        ):
+            c = APIClient(REMOTE_ADDR="203.0.113.7")
+            codes = [c.post("/api/auth/password-reset/request", {"email": f"p{i}@avaibe.com"}, format="json").status_code for i in range(3)]
+            self.assertEqual(codes, [200, 200, 429])
+
+    def test_client_ip_behind_a_proxy(self):
+        from django.test import RequestFactory
+
+        from core.auth import client_ip as mod
+
+        req = RequestFactory().get("/", REMOTE_ADDR="10.0.0.1", HTTP_X_FORWARDED_FOR="1.1.1.1, 203.0.113.7")
+        with mock.patch.object(mod, "TRUSTED_PROXY_COUNT", 0):
+            self.assertEqual(mod.client_ip(req), "10.0.0.1")  # no proxy configured: the direct address
+        with mock.patch.object(mod, "TRUSTED_PROXY_COUNT", 1):
+            self.assertEqual(mod.client_ip(req), "203.0.113.7")  # the entry the proxy added, not the visitor's own claim
+        bare = RequestFactory().get("/", REMOTE_ADDR="10.0.0.1")
+        with mock.patch.object(mod, "TRUSTED_PROXY_COUNT", 1):
+            self.assertEqual(mod.client_ip(bare), "10.0.0.1")  # header missing: fall back rather than fail
+
+
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend", EMAIL_HOST="smtp.test.invalid", DEFAULT_FROM_EMAIL="AVAIBE <no-reply@test.invalid>"
+)
+class SelfSignupTests(AuthTestCase):
+    """Create an account: page 1 is personal details, confirmed by email; the company comes after (or never)."""
+
+    NEW = {**DETAILS, "email": "Sara@NewSchool.test", "password": "harbour-copper-58-dune"}
+
+    def setUp(self):
+        super().setUp()
+        for target in ("core.services.auth.signups._in_background", "core.services.auth.resets._in_background"):
+            now = mock.patch(target, side_effect=lambda fn: fn())
+            now.start()
+            self.addCleanup(now.stop)
+
+    def register(self, **kw):
+        return APIClient().post("/api/auth/register", {**self.NEW, **kw}, format="json")
+
+    def token_from_email(self):
+        from django.core import mail
+
+        return mail.outbox[-1].body.split("token=")[1].split()[0]
+
+    def signed_up(self):
+        """A confirmed sign-up: the signed-in client and the new user (no company yet)."""
+        self.register()
+        c = APIClient()
+        c.post("/api/auth/register/confirm", {"token": self.token_from_email()}, format="json")
+        return c, User.objects.get(email="sara@newschool.test")
+
+    def test_sign_up_confirm_creates_the_person_without_a_company(self):
+        from django.core import mail
+
+        self.assertTrue(APIClient().get("/api/auth/me").json()["methods"]["signup"])
+        res = self.register()
+        self.assertEqual(res.status_code, 200)
+        self.assertNotIn("dev_link", res.json())  # never outside local development
+        self.assertFalse(User.objects.filter(email="sara@newschool.test").exists())  # not until confirmed
+        self.assertEqual(mail.outbox[-1].to, ["sara@newschool.test"])
+        raw = self.token_from_email()
+
+        c = APIClient()
+        self.assertEqual(c.get(f"/api/auth/register/check?token={raw}").json()["first_name"], "Sara")
+        done = c.post("/api/auth/register/confirm", {"token": raw}, format="json")
+        self.assertEqual(done.status_code, 201)
+        self.assertIn(ACCESS_COOKIE, done.cookies)
+        user = User.objects.get(email="sara@newschool.test")
+        self.assertEqual((user.first_name, user.last_name, user.name, str(user.date_of_birth)), ("Sara", "Khan", "Sara Khan", "1994-03-21"))
+        self.assertEqual((user.gender, user.phone, user.company_id, user.role, user.created_by_id), ("female", "+971501234567", None, None, user.id))
+        self.assertNotIn(self.NEW["password"], user.password)  # stored as a hash
+        self.assertTrue(user.check_password(self.NEW["password"]))
+        me = c.get("/api/auth/me").json()
+        self.assertEqual((me["user"]["email"], me["user"]["role"], me["user"]["company"]), ("sara@newschool.test", None, None))
+        self.assertEqual(me["allowed_account_ids"], [])
+        self.assertEqual(self.login("sara@newschool.test", self.NEW["password"])[1].status_code, 200)
+        self.assertEqual(APIClient().post("/api/auth/register/confirm", {"token": raw}, format="json").status_code, 409)  # already used: sign in instead
+
+    def test_without_a_company_only_setup_is_reachable(self):
+        c, _ = self.signed_up()
+        self.assertEqual(c.get("/api/accounts").json(), [])
+        self.assertEqual(c.get("/api/company").status_code, 404)
+        for path in ("/api/team", "/api/settings", f"/api/accounts/{self.acc.id}/page-daily", "/api/posts"):
+            self.assertEqual(c.get(path).status_code, 403, path)
+        self.assertEqual(c.get("/api/auth/sessions").status_code, 200)  # their own sign-in details still work
+
+    def test_adding_the_company_later_makes_them_its_super_admin(self):
+        c, user = self.signed_up()
+        r = c.post("/api/company", {"name": "New School", "industry": "Education"}, format="json")
+        self.assertEqual(r.status_code, 201)
+        company = Company.objects.get(name="New School")
+        self.assertEqual((company.super_admin_id, company.created_by_id), (user.id, user.id))
+        me = c.get("/api/auth/me").json()["user"]
+        self.assertEqual((me["role"], me["company"]["name"]), ("superadmin", "New School"))
+        self.assertEqual(c.get("/api/team").json()["super_admin_id"], user.id)
+        self.assertEqual(c.post("/api/company", {"name": "Second Co"}, format="json").status_code, 409)  # one per person
+
+    def test_linkedin_page_given_with_the_company_becomes_its_first_page(self):
+        c, _ = self.signed_up()
+        bad = c.post("/api/company", {"name": "New School", "linkedin_url": "https://www.linkedin.com/in/sara"}, format="json")
+        self.assertEqual(bad.status_code, 422)  # a personal profile, not a company page
+        r = c.post("/api/company", {"name": "New School", "linkedin_url": "linkedin.com/company/new-school", "country": "SA"}, format="json")
+        self.assertEqual(r.status_code, 201)
+        pages = c.get("/api/accounts").json()
+        self.assertEqual([(p["name"], p["kind"], p["linkedin_url"]) for p in pages], [("New School", "company", "https://www.linkedin.com/company/new-school/")])
+        company = Company.objects.get(name="New School")
+        self.assertEqual((company.default_account_id, company.country), (pages[0]["id"], "SA"))
+
+    def test_invited_after_skipping_accepts_in_the_app(self):
+        c, user = self.signed_up()
+        inv = self.as_user(self.owner).post("/api/team", {"email": "sara@newschool.test"}, format="json")
+        self.assertEqual(inv.status_code, 201)
+        waiting = c.get("/api/auth/me").json()["invitations"]
+        self.assertEqual([i["company"] for i in waiting], ["AVAIBE"])
+        self.assertEqual(APIClient().post("/api/auth/signup", {**DETAILS, "token": inv.json()["token"], "password": PASSWORD}, format="json").status_code, 409)
+        self.assertEqual(c.post(f"/api/auth/invitations/{waiting[0]['id']}/accept").status_code, 200)
+        user.refresh_from_db()
+        self.assertEqual((user.company_id, user.role), (self.company.id, "admin"))
+        self.assertIn(self.acc.id, [a["id"] for a in c.get("/api/accounts").json()])
+        # someone already in a company can't be invited elsewhere
+        self.assertEqual(self.as_user(self.owner).post("/api/team", {"email": "admin@avaibe.com"}, format="json").status_code, 409)
+
+    def test_personal_details_are_checked(self):
+        self.assertEqual(self.register(phone="050 123 4567").status_code, 422)  # no country code
+        self.assertEqual(self.register(date_of_birth="2015-01-01").status_code, 422)  # too young
+        self.assertEqual(self.register(date_of_birth="2999-01-01").status_code, 422)
+        self.assertEqual(self.register(gender="other").status_code, 422)
+        self.assertEqual(self.register(first_name="  ").status_code, 422)
+        self.assertEqual(self.register(gender="custom", gender_custom="Non-binary").status_code, 200)
+
+    def test_existing_email_gets_same_reply_and_a_notice_not_an_account(self):
+        from django.core import mail
+
+        known, unknown = self.register(email="admin@avaibe.com"), self.register(email="nobody@elsewhere.test")
+        self.assertEqual(known.status_code, unknown.status_code)
+        self.assertEqual(set(known.json()), set(unknown.json()))
+        notice = [m for m in mail.outbox if m.to == ["admin@avaibe.com"]][0]
+        self.assertIn("already have", notice.subject)
+        self.assertNotIn("token=", notice.body)
+        self.assertEqual(User.objects.filter(email="admin@avaibe.com").count(), 1)
+
+    def test_weak_password_and_bad_email_are_refused(self):
+        self.assertEqual(self.register(password="12345").status_code, 400)
+        self.assertEqual(self.register(password="abcdefgh").status_code, 400)  # no number
+        self.assertEqual(self.register(password="12345678").status_code, 400)  # no letter
+        self.assertEqual(self.register(password="Sara@NewSchool.test1").status_code, 400)  # like the email
+        self.assertEqual(self.register(email="not-an-email").status_code, 422)
+        from core.models import SignupRequest
+
+        self.assertFalse(SignupRequest.objects.exists())
+        self.assertEqual(self.register(password="sunset42").status_code, 200)  # 8 characters, a letter and a number
+
+    def test_newer_link_replaces_older_expiry_and_hourly_limit(self):
+        from django.core import mail
+
+        from core.models import SignupRequest
+
+        self.register()
+        first = self.token_from_email()
+        self.register()
+        second = self.token_from_email()
+        self.assertEqual(APIClient().get(f"/api/auth/register/check?token={first}").status_code, 410)
+        self.register()
+        self.register()  # fourth in an hour: silently not sent
+        self.assertEqual(len(mail.outbox), 3)
+        SignupRequest.objects.update(expires_at=now_utc() - timedelta(minutes=1))
+        self.assertEqual(APIClient().post("/api/auth/register/confirm", {"token": second}, format="json").status_code, 410)
+        self.assertFalse(User.objects.filter(email="sara@newschool.test").exists())
+
+    def test_can_be_switched_off(self):
+        with mock.patch.dict("os.environ", {"SIGNUP_ENABLED": "false"}):
+            self.assertFalse(APIClient().get("/api/auth/me").json()["methods"]["signup"])
+            self.assertEqual(self.register().status_code, 403)
+
+    def test_sign_ups_limited_per_network(self):
+        limits = {"signin_failed": (20, timedelta(minutes=15)), "reset_requested": (10, timedelta(hours=1)), "signup_requested": (2, timedelta(hours=1))}
+        with mock.patch("core.services.auth.ratelimit.LIMITS", limits):
+            c = APIClient(REMOTE_ADDR="203.0.113.7")
+            codes = [c.post("/api/auth/register", {**self.NEW, "email": f"p{i}@x.test"}, format="json").status_code for i in range(3)]
+            self.assertEqual(codes, [200, 200, 429])
+
+    @override_settings(EMAIL_HOST="", DEBUG=True)
+    def test_local_development_shows_the_links_instead_of_emailing(self):
+        res = self.register()
+        self.assertIn("/verify-email?token=", res.json()["dev_link"])
+        reset = APIClient().post("/api/auth/password-reset/request", {"email": "admin@avaibe.com"}, format="json")
+        self.assertIn("/reset-password?token=", reset.json()["dev_link"])
+        self.assertTrue(APIClient().get("/api/auth/me").json()["methods"]["password_reset"])
+
+    @override_settings(EMAIL_HOST="")
+    def test_needs_a_mail_server_outside_local_development(self):
+        self.assertEqual(self.register().status_code, 400)
+
+
+class DeleteAccountTests(AuthTestCase):
+    """Profile → Delete account: an admin removes only themselves; the super admin removes the whole company."""
+
+    def test_admin_deletes_only_their_own_account(self):
+        from core.models import Post
+
+        Post.objects.create(account=self.acc, caption="Kept", format="text", published_at=now_utc())
+        c, _ = self.login("admin@avaibe.com", PASSWORD)
+        self.assertEqual(c.post("/api/auth/account/delete", {"password": "wrong-pass-1"}, format="json").status_code, 400)
+        r = c.post("/api/auth/account/delete", {"password": PASSWORD}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["company_deleted"], None)
+        self.assertFalse(User.objects.filter(email="admin@avaibe.com").exists())
+        self.assertEqual(c.get("/api/accounts").status_code, 401)  # signed out
+        # The company and its work stay
+        self.assertTrue(Company.objects.filter(id=self.company.id).exists())
+        self.assertTrue(Post.objects.filter(caption="Kept").exists())
+
+    def test_super_admin_deletes_the_whole_company(self):
+        from core.models import KnowledgeSource, Post
+
+        Post.objects.create(account=self.acc, caption="Gone", format="text", published_at=now_utc())
+        KnowledgeSource.objects.create(title="x", content="y", chars=1, company=self.company)
+        other = Company.objects.create(name="Elsewhere", slug="elsewhere")
+        other_acc = Account.objects.create(name="Other page", kind="company", company=other)
+        colleague = self.as_user(self.admin2)
+        c, _ = self.login("owner@avaibe.com", PASSWORD)
+
+        self.assertEqual(c.post("/api/auth/account/delete", {"password": PASSWORD}, format="json").status_code, 400)  # company name missing
+        self.assertEqual(c.post("/api/auth/account/delete", {"password": PASSWORD, "company_name": "Avaibe Ltd"}, format="json").status_code, 400)
+        r = c.post("/api/auth/account/delete", {"password": PASSWORD, "company_name": "avaibe"}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual((r.json()["company_deleted"], r.json()["members_removed"]), ("AVAIBE", 2))
+
+        self.assertFalse(User.objects.filter(email="owner@avaibe.com").exists())
+        self.assertFalse(Company.objects.filter(id=self.company.id).exists())
+        self.assertFalse(Account.objects.filter(id=self.acc.id).exists())
+        self.assertFalse(Post.objects.filter(caption="Gone").exists())
+        self.assertFalse(KnowledgeSource.objects.filter(company_id=self.company.id).exists())
+        # The other members keep their accounts, without a company, and are signed out
+        self.assertEqual(User.objects.get(id=self.admin2.id).company_id, None)
+        self.assertEqual(colleague.get("/api/accounts").status_code, 401)
+        # Another company is untouched
+        self.assertTrue(Account.objects.filter(id=other_acc.id).exists())
+
+
+class ReviewFixTests(AuthTestCase):
+    """Fixes from the pre-deployment review."""
+
+    def test_admin_login_has_the_same_lockout_and_is_staff_only(self):
+        User.objects.filter(id=self.owner.id).update(is_staff=True)
+        c = APIClient()
+        self.assertEqual(c.post("/admin/login/", {"username": "admin@avaibe.com", "password": PASSWORD}).status_code, 200)  # not staff: form again
+        for _ in range(5):
+            c.post("/admin/login/", {"username": "owner@avaibe.com", "password": "wrong-pass-1"})
+        r = c.post("/admin/login/", {"username": "owner@avaibe.com", "password": PASSWORD})
+        self.assertEqual(r.status_code, 200)  # locked: the right password is refused for now
+        self.assertEqual(self.login("owner@avaibe.com", PASSWORD)[1].status_code, 429)  # the same lock as the app
+        from core.models import LoginAttempt
+
+        LoginAttempt.objects.all().delete()
+        r = c.post("/admin/login/", {"username": "owner@avaibe.com", "password": PASSWORD})
+        self.assertEqual(r.status_code, 302)  # staff, right password: in
+
+    def test_company_names_can_repeat(self):
+        u = User.objects.create_user("x@other.test", PASSWORD)
+        c = sign_in(APIClient(), u)
+        self.assertEqual(c.post("/api/company", {"name": "AVAIBE"}, format="json").status_code, 201)
+        self.assertEqual(Company.objects.filter(name__iexact="avaibe").count(), 2)
+
+    def test_no_company_means_no_page_to_open(self):
+        Account.objects.create(name="Unassigned", kind="company", company=None)
+        u = User.objects.create_user("y@other.test", PASSWORD)
+        me = sign_in(APIClient(), u).get("/api/auth/me").json()
+        self.assertEqual((me["default_account_id"], me["allowed_account_ids"]), (None, []))
+
+    def test_deleting_the_company_removes_uploaded_files(self):
+        from core.conf import UPLOAD_DIR
+        from core.models import PlannedPost
+
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        files = ["review-test-image.png", "review-test-deck.pdf"]
+        for f in files:
+            (UPLOAD_DIR / f).write_bytes(b"x")
+        PlannedPost.objects.create(account=self.acc, caption="x", image_file=files[0], media_file=files[1])
+        c, _ = self.login("owner@avaibe.com", PASSWORD)
+        self.assertEqual(c.post("/api/auth/account/delete", {"password": PASSWORD, "company_name": "AVAIBE"}, format="json").status_code, 200)
+        self.assertEqual([f for f in files if (UPLOAD_DIR / f).exists()], [])
+
+
+class HealthTests(AuthTestCase):
+    def test_whoami_shows_the_callers_own_address_as_the_app_sees_it(self):
+        from core.auth import client_ip as mod
+
+        c = APIClient(REMOTE_ADDR="10.0.0.1", HTTP_X_FORWARDED_FOR="203.0.113.7, 76.76.21.21")
+        self.assertNotIn("your_ip", c.get("/api/health").json())
+        with mock.patch.object(mod, "TRUSTED_PROXY_COUNT", 2):
+            self.assertEqual(c.get("/api/health?whoami=1").json()["your_ip"], "203.0.113.7")

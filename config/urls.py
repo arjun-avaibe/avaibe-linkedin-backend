@@ -2,21 +2,10 @@ import os
 
 from django.conf import settings
 from django.contrib import admin
-from django.http import HttpResponseRedirect
 from django.urls import include, path
 
-from core.conf import auth_enabled
-
-
-def admin_login(request, extra_context=None):
-    """With Microsoft sign-in on, the admin uses it too (admins only). In local mode, Django's normal login."""
-    if auth_enabled():
-        nxt = request.GET.get("next", "/admin/")
-        return HttpResponseRedirect(f"/api/auth/login?next={nxt}")
-    return admin.site.__class__.login(admin.site, request, extra_context)
-
-
-admin.site.login = admin_login
+# The database screens use Django's own login (email + password), and only staff get in (users.is_staff, set with
+# `manage.py grant_staff`). They are platform upkeep, not part of the app.
 admin.site.site_header = "avaibe · LinkedIn Intelligence admin"
 admin.site.site_title = "avaibe admin"
 admin.site.index_title = "Data and team"

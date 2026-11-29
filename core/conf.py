@@ -28,14 +28,12 @@ UPLOAD_DIR = BASE_DIR / "uploads"
 # published at the wrong time (which would also distort the posting-time analysis).
 PUBLISH_GRACE_MINUTES = int(os.getenv("PUBLISH_GRACE_MINUTES", "15"))
 
-# ---- Microsoft sign-in (Entra ID). Until all three are set, the app runs in local mode without sign-in.
+# ---- Microsoft sign-in (Entra ID): offered on the sign-in page once all three are set.
 MS_TENANT_ID = os.getenv("MS_TENANT_ID", "")
 MS_CLIENT_ID = os.getenv("MS_CLIENT_ID", "")
 MS_CLIENT_SECRET = os.getenv("MS_CLIENT_SECRET", "")
 # Must match a redirect URI on the Entra app registration. In dev it goes through the Vite proxy.
 MS_REDIRECT_URI = os.getenv("MS_REDIRECT_URI", "http://localhost:5173/api/auth/callback")
-# People who become Admin the first time they sign in (bootstraps the Team list). Comma-separated.
-ADMIN_EMAILS = {e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()}
 
 # ---- Claude (Anthropic API) for AI suggestions. The key stays server-side only.
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
@@ -46,9 +44,16 @@ def linkedin_configured() -> bool:
     return bool(LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET and TOKEN_ENCRYPTION_KEY)
 
 
-def read_only_without_signin() -> bool:
-    """Hosted demo with sign-in off: refuse every change (read live so tests can switch it)."""
-    return os.getenv("READ_ONLY_WITHOUT_SIGNIN", "").strip().lower() in ("1", "true", "yes")
+
+def signup_enabled() -> bool:
+    """Self-service sign-up is offered (read live so tests can switch it). On unless SIGNUP_ENABLED=false."""
+    return os.getenv("SIGNUP_ENABLED", "true").strip().lower() not in ("0", "false", "no")
+
+
+def dev_links() -> bool:
+    """Local development without a mail server: the confirmation and reset links are returned to the screen
+    instead of emailed, so the flows can be tried. Never in production (DEBUG is always off there)."""
+    return bool(settings.DEBUG) and not email_configured()
 
 
 def email_configured() -> bool:
@@ -63,11 +68,6 @@ def microsoft_configured() -> bool:
     return bool(os.getenv("MS_TENANT_ID") and os.getenv("MS_CLIENT_ID") and os.getenv("MS_CLIENT_SECRET"))
 
 
-def auth_enabled() -> bool:
-    """Sign-in is on when AUTH_ENABLED=true or Microsoft sign-in is configured. Off = local mode (no sign-in)."""
-    flag = os.getenv("AUTH_ENABLED", "").strip().lower() in ("1", "true", "yes")
-    return flag or microsoft_configured()
-
 
 # ---- Sign-in tokens (see docs/auth.md)
 # Access token: a signed JWT that proves who is asking. Short-lived, never stored.
@@ -78,9 +78,21 @@ INVITATION_DAYS = int(os.getenv("INVITATION_DAYS", "7"))
 # Password reset links: minutes until they expire, and how many one person can request per hour
 PASSWORD_RESET_MINUTES = int(os.getenv("PASSWORD_RESET_MINUTES", "60"))
 PASSWORD_RESET_PER_HOUR = int(os.getenv("PASSWORD_RESET_PER_HOUR", "3"))
+# Self-service sign-up ("Create an account" on the sign-in page): a new company with its first admin, after the
+# email is confirmed. SIGNUP_ENABLED=false hides it, leaving invitations as the only way in.
+SIGNUP_VERIFY_HOURS = int(os.getenv("SIGNUP_VERIFY_HOURS", "24"))
+SIGNUP_EMAILS_PER_HOUR = int(os.getenv("SIGNUP_EMAILS_PER_HOUR", "3"))
 # Password sign-in: after this many wrong passwords for one email in the window, wait until the window passes
 LOGIN_MAX_FAILURES = int(os.getenv("LOGIN_MAX_FAILURES", "5"))
 LOGIN_LOCK_MINUTES = int(os.getenv("LOGIN_LOCK_MINUTES", "15"))
+# Limits per network (IP address), whichever accounts are tried: failed sign-ins per LOGIN_LOCK_MINUTES, and
+# password reset requests per hour. Generous, because a whole office can share one address.
+SIGNIN_FAILURES_PER_IP = int(os.getenv("SIGNIN_FAILURES_PER_IP", "20"))
+RESET_REQUESTS_PER_IP = int(os.getenv("RESET_REQUESTS_PER_IP", "10"))
+SIGNUPS_PER_IP = int(os.getenv("SIGNUPS_PER_IP", "10"))  # sign-up requests per network per hour
+# How many proxies in front of the app add themselves to X-Forwarded-For (Render: 1). 0 = use the direct address.
+# Too low and every visitor looks like the proxy (one shared limit); too high and visitors can fake their address.
+TRUSTED_PROXY_COUNT = int(os.getenv("TRUSTED_PROXY_COUNT", "0"))
 
 
 def jwt_signing_key() -> str:

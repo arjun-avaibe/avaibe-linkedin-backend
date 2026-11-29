@@ -15,7 +15,7 @@ from django.db import transaction
 from core.common.timeutil import as_utc, now_utc
 from core.conf import FRONTEND_URL, PASSWORD_RESET_MINUTES, PASSWORD_RESET_PER_HOUR
 from core.models import LoginAttempt, PasswordReset, User
-from core.services.auth import AuthError, emails, tokens
+from core.services.auth import AuthError, emails, ratelimit, tokens
 from core.services.auth.passwords import set_password
 
 INVALID = "This reset link is invalid or has expired. Request a new one."
@@ -26,22 +26,28 @@ def _in_background(fn) -> None:
     threading.Thread(target=fn, daemon=True).start()
 
 
-def request(email: str) -> None:
-    """Email a reset link if the address belongs to an active person. Silent in every other case."""
+def request(email: str, ip: str = "") -> str | None:
+    """Email a reset link if the address belongs to an active person. Silent in every other case. Returns the link
+    when one was made (callers only show it in local development, see core.conf.dev_links), else None.
+    Raises AuthError (429) when this network has asked too often: the same for every email, so it reveals nothing."""
     tidy()
+    if ratelimit.blocked(ratelimit.RESET_REQUESTED, ip):
+        raise AuthError("ip_locked", "Too many reset requests from this network. Try again later.", status=429)
+    ratelimit.record(ratelimit.RESET_REQUESTED, ip)
     email = (email or "").strip().lower()
     user = User.objects.select_related("company").filter(email__iexact=email, is_active=True).first()
     if user is None or (user.company_id and not user.company.is_active):
-        return
+        return None
     now = now_utc()
     if PasswordReset.objects.filter(user=user, created_at__gte=now - timedelta(hours=1)).count() >= PASSWORD_RESET_PER_HOUR:
-        return
+        return None
     # Only the newest link works. Expire (not delete) the older ones, so they still count towards the hourly limit
     PasswordReset.objects.filter(user=user, used_at__isnull=True, expires_at__gt=now).update(expires_at=now)
     raw = secrets.token_urlsafe(32)
     reset = PasswordReset.objects.create(user=user, token_hash=tokens.hash_token(raw), expires_at=now + timedelta(minutes=PASSWORD_RESET_MINUTES))
     link = f"{FRONTEND_URL}/reset-password?token={raw}"
     _in_background(lambda: emails.send_password_reset(user.email, link, reset.expires_at))
+    return link
 
 
 def _usable(reset: PasswordReset | None) -> PasswordReset:

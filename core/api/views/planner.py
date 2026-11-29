@@ -10,7 +10,7 @@ from rest_framework.response import Response
 
 from core.api.errors import NO_CONTENT, fail
 from core.api.params import int_param, parse
-from core.auth.permissions import allowed_account_ids, check_account, require
+from core.auth.permissions import allowed_account_ids, check_account
 from core.common.timeutil import as_utc, now_utc, slot_label, to_uae
 from core.conf import UPLOAD_DIR
 from core.models import (
@@ -110,7 +110,6 @@ def _clear_approval(p: PlannedPost) -> None:
 def planned(request):
     user = request.user
     if request.method == "POST":
-        require(user, "editor")
         body = parse(PlannedPostIn, request.data)
         if not Account.objects.filter(id=body.account_id).exists():
             fail(404, "Account not found")
@@ -133,7 +132,6 @@ def planned(request):
 @api_view(["PUT", "DELETE"])
 def planned_detail(request, planned_id: int):
     user = request.user
-    require(user, "editor")
     p = _get(planned_id, user)
     if request.method == "DELETE":
         if p.status == "publishing":
@@ -172,7 +170,6 @@ def planned_image(request, planned_id: int):
             fail(404, "Image not found")
         return FileResponse(open(UPLOAD_DIR / p.image_file, "rb"))
 
-    require(user, "editor")
     if p.status not in EDITABLE:
         fail(409, "Withdraw approval before changing the image")
     if request.method == "DELETE":
@@ -216,7 +213,6 @@ def planned_media(request, planned_id: int):
             fail(404, "File not found")
         return FileResponse(open(UPLOAD_DIR / p.media_file, "rb"), filename=p.media_name or p.media_file)
 
-    require(user, "editor")
     if p.status not in EDITABLE:
         fail(409, "Withdraw approval before changing the file")
     if request.method == "DELETE":
@@ -255,7 +251,6 @@ def planned_media(request, planned_id: int):
 @api_view(["POST"])
 def mark_posted(request, planned_id: int):
     """After an approved post was put on LinkedIn by hand: record it, and start tracking it with the right format."""
-    require(request.user, "editor")
     p = _get(planned_id, request.user)
     if p.status != "approved":
         fail(409, "Publish the post before marking it as posted")
@@ -304,7 +299,6 @@ def mark_posted(request, planned_id: int):
 
 @api_view(["POST"])
 def approve(request, planned_id: int):
-    require(request.user, "editor")
     p = _get(planned_id, request.user)
     if p.status not in EDITABLE:
         fail(409, f"Posts with status '{p.status}' cannot be published")
@@ -323,7 +317,6 @@ def approve(request, planned_id: int):
 
 @api_view(["POST"])
 def unapprove(request, planned_id: int):
-    require(request.user, "editor")
     p = _get(planned_id, request.user)
     if p.status != "approved":
         fail(409, f"Posts with status '{p.status}' are not scheduled")
@@ -335,7 +328,6 @@ def unapprove(request, planned_id: int):
 @api_view(["POST"])
 def publish_now(request, planned_id: int):
     """Publishes immediately. The post must already be approved."""
-    require(request.user, "editor")
     p = _get(planned_id, request.user)
     if p.format not in AUTO_PUBLISH_FORMATS:
         fail(409, "This format cannot be published automatically. Post it manually on LinkedIn, then mark it as posted.")

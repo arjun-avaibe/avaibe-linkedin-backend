@@ -4,7 +4,7 @@ from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.db import models
 
 from core.models.base import Audited
-from core.models.choices import ROLE_CHOICES
+from core.models.choices import GENDER_CHOICES
 
 
 class UserManager(BaseUserManager):
@@ -22,30 +22,42 @@ class UserManager(BaseUserManager):
         return user
 
     def create_superuser(self, email: str, password: str | None = None, **extra):
-        """A platform super admin (no company). Used by `manage.py createsuperuser` for the very first one."""
-        extra.setdefault("role", "superadmin")
-        extra.setdefault("can_switch_accounts", True)
-        return self.create_user(email, password, **extra)
+        """Not used: every person belongs to a company, so accounts start from "Create an account" in the app.
+        Give someone the database screens (/admin) afterwards with `manage.py grant_staff <email>`."""
+        raise ValueError("Create the account in the app (Create an account), then run: manage.py grant_staff <email>")
 
 
 class User(AbstractBaseUser, Audited):
-    """A person who can sign in (invite-only), with email + password and/or Microsoft.
+    """A person who can sign in, with email + password and/or Microsoft. A person belongs to at most one company:
+    none right after "Create an account" if they skipped the company step, until they add one or accept an invitation.
 
+    - Role: "superadmin" for the one person companies.super_admin_id points at, "admin" for everyone else in the
+      company, and None without a company. It is not stored here, so there can never be two super admins or a
+      mismatch (see `role`).
+    - name: the display name used across the app ("First Last"); first_name / last_name keep the parts.
+    - date_of_birth, gender, phone: personal details from sign-up. The phone is stored in international format
+      (+9715...) and is not verified; the email is (by the confirmation link).
     - password: Django's hasher field. Argon2id one-way hash with a per-user random salt (see PASSWORD_HASHERS);
       never encrypted and never readable back. Unusable ("!...") for people who only use Microsoft.
-    - company: the company they belong to. Empty only for super admins, who run the platform across companies.
-    - created_by / updated_by / created_at / updated_at: from Audited (created_by is who invited them).
+    - is_staff: platform staff who may open the raw database screens (/admin). Not a role in the app and never
+      set from it: only `manage.py grant_staff`.
+    - created_by / updated_by / created_at / updated_at: from Audited (created_by is who invited them, or the person
+      themselves after "Create an account"). Changing someone's role updates updated_*, never created_*.
     """
 
     email = models.EmailField(max_length=320, unique=True)
     name = models.CharField(max_length=200, null=True, blank=True)
-    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default="viewer")
-    # People without this (and not admins) only see the default account and get no switcher
-    can_switch_accounts = models.BooleanField(default=False)
+    first_name = models.CharField(max_length=100, blank=True, default="")
+    last_name = models.CharField(max_length=100, blank=True, default="")
+    date_of_birth = models.DateField(null=True, blank=True)
+    gender = models.CharField(max_length=20, choices=GENDER_CHOICES, blank=True, default="")
+    gender_custom = models.CharField(max_length=50, blank=True, default="")  # when gender = "custom"
+    phone = models.CharField(max_length=20, blank=True, default="")  # E.164, e.g. +971501234567
     company = models.ForeignKey(
         "core.Company", on_delete=models.PROTECT, null=True, blank=True, related_name="users", db_column="company_id"
     )
     is_active = models.BooleanField(default=True)
+    is_staff = models.BooleanField(default=False)
 
     objects = UserManager()
     USERNAME_FIELD = "email"
@@ -55,20 +67,17 @@ class User(AbstractBaseUser, Audited):
     class Meta:
         db_table = "users"
         ordering = ["email"]
-        constraints = [
-            # Everyone except a super admin belongs to a company
-            models.CheckConstraint(
-                condition=models.Q(role="superadmin") | models.Q(company__isnull=False), name="user_company_unless_superadmin"
-            )
-        ]
 
     def __str__(self) -> str:
         return self.name or self.email
 
-    # The raw database screens (/admin) can change anything, roles included, so only super admins get in
     @property
-    def is_staff(self) -> bool:
-        return self.is_active and self.role == "superadmin"
+    def role(self) -> str | None:
+        """ "superadmin" if this person is their company's super admin, "admin" for anyone else in a company, None
+        without a company."""
+        if not self.company_id:
+            return None
+        return "superadmin" if self.company.super_admin_id == self.id else "admin"
 
     @property
     def is_superuser(self) -> bool:

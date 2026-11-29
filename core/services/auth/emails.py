@@ -1,4 +1,4 @@
-"""Invitation and password reset emails. Sent over SMTP when it is configured (core.conf.email_configured); otherwise the person who
+"""Invitation, sign-up confirmation and password reset emails. Sent over SMTP when it is configured (core.conf.email_configured); otherwise the person who
 invited copies the link from the app. A failed send never cancels the invitation: the link still works."""
 
 import logging
@@ -8,7 +8,7 @@ from django.core.mail import EmailMultiAlternatives
 
 from core.common.timeutil import now_utc, to_uae
 from core.conf import email_configured
-from core.models import ROLE_LABELS, Invitation
+from core.models import Invitation
 
 log = logging.getLogger("emails")
 
@@ -40,10 +40,9 @@ def _uae(dt) -> str:
 
 def _content(inv: Invitation, link: str, inviter: str) -> tuple[str, str, str]:
     """(subject, plain text, html) for one invitation."""
-    role = ROLE_LABELS[inv.role]
-    where = inv.company.name if inv.company_id else PRODUCT
-    subject = f"Invitation to join {where}" if inv.company_id else f"Invitation to join {PRODUCT} as an owner"
-    intro = f"{inviter} has invited you to join {where} as {role}." if inv.company_id else f"{inviter} has invited you to join {PRODUCT} as an owner."
+    where = inv.company.name
+    subject = f"Invitation to join {where}"
+    intro = f"{inviter} has invited you to join {where} on {PRODUCT} as an admin."
     note = f"This link can be used once and expires on {_uae(inv.expires_at)}. If you were not expecting this invitation, you can ignore this email."
     text = f"{intro}\n\nAccept the invitation and set up your account:\n{link}\n\n{note}\n"
     return subject, text, _html(subject, intro, "Accept invitation", link, note)
@@ -85,3 +84,29 @@ def send_password_reset(email: str, link: str, expires_at) -> bool:
     )
     text = f"{intro}\n\nChoose a new password:\n{link}\n\n{note}\n"
     return _send(email, subject, text, _html(subject, intro, "Reset password", link, note), "Password reset")
+
+
+def send_signup_confirmation(email: str, first_name: str, link: str, expires_at) -> bool:
+    """Email the link that confirms a self-service sign-up. False when email is off or the mail server refused."""
+    if not email_configured():
+        return False
+    subject = f"Confirm your email for {PRODUCT}"
+    intro = f"Hello {first_name}, thank you for creating your {PRODUCT} account. Confirm your email address to finish setting it up."
+    note = f"This link can be used once and expires on {_uae(expires_at)}. If you did not create this account, you can ignore this email."
+    text = f"{intro}\n\nConfirm your email:\n{link}\n\n{note}\n"
+    return _send(email, subject, text, _html(subject, intro, "Confirm email", link, note), "Sign-up confirmation")
+
+
+def send_account_exists(email: str, signin_link: str, reset_link: str) -> bool:
+    """Someone tried to create an account with an email that already has one: tell its owner, without making a
+    second account. The sign-up screen shows the same reply either way."""
+    if not email_configured():
+        return False
+    subject = f"You already have an account for {PRODUCT}"
+    intro = (
+        f"Someone tried to create a new {PRODUCT} account with this email address ({email}), which already has one. "
+        "Sign in with your existing account instead."
+    )
+    note = f"If you have forgotten your password, reset it here: {reset_link}. If this was not you, you can ignore this email."
+    text = f"{intro}\n\nSign in:\n{signin_link}\n\n{note}\n"
+    return _send(email, subject, text, _html(subject, intro, "Sign in", signin_link, note), "Account exists")

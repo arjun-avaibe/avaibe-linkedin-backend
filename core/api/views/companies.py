@@ -1,15 +1,16 @@
-"""Companies (super admins only): list, create, change, pause. A company's people and invitations are managed
-through the team endpoints with ?company_id=."""
+"""The signed-in person's own company: everyone in it can read it, only its super admin changes its details.
+Someone without a company creates theirs here (sign-up page 2, or "Add company" in the app) and becomes its super
+admin. A company is never visible to another company. Pausing a company is
+platform upkeep, done by staff in the database screens (/admin)."""
 
-from django.db.models import Count, Q
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from core.api.errors import fail
 from core.api.params import parse
 from core.auth.permissions import require_superadmin
-from core.common.timeutil import as_utc, now_utc
-from core.models import Company
+from core.common.timeutil import as_utc
+from core.models import Company, User
 from core.schemas.auth import CompanyIn, CompanyUpdateIn
 from core.services.auth import AuthError
 from core.services.auth import companies as company_service
@@ -23,11 +24,8 @@ def company_out(c: Company) -> dict:
         "website": c.website,
         "country": c.country,
         "industry": c.industry,
-        "is_active": c.is_active,
+        "super_admin_id": c.super_admin_id,
         "default_account_id": c.default_account_id,
-        "users": getattr(c, "n_users", None),
-        "accounts": getattr(c, "n_accounts", None),
-        "pending_invitations": getattr(c, "n_invites", None),
         "created_at": as_utc(c.created_at).isoformat(),
         "created_by": c.created_by.email if c.created_by_id else None,
         "updated_at": as_utc(c.updated_at).isoformat(),
@@ -35,39 +33,24 @@ def company_out(c: Company) -> dict:
     }
 
 
-def _qs():
-    open_invite = Q(invitations__accepted_at__isnull=True, invitations__revoked_at__isnull=True, invitations__expires_at__gt=now_utc())
-    return Company.objects.select_related("created_by", "updated_by").annotate(
-        n_users=Count("users", distinct=True),
-        n_accounts=Count("accounts", distinct=True),
-        n_invites=Count("invitations", filter=open_invite, distinct=True),
-    )
-
-
-@api_view(["GET", "POST"])
-def companies(request):
-    require_superadmin(request.user)
-    if request.method == "GET":
-        return Response({"companies": [company_out(c) for c in _qs().order_by("name")]})
-    body = parse(CompanyIn, request.data)
-    try:
-        c = company_service.create(body.model_dump(), request.user.id)
-    except AuthError as e:
-        fail(e.status, e.message)
-    return Response(company_out(_qs().get(id=c.id)), status=201)
-
-
-@api_view(["GET", "PUT"])
-def company_detail(request, company_id: int):
-    require_superadmin(request.user)
-    c = _qs().filter(id=company_id).first()
-    if not c:
-        fail(404, "Company not found")
+@api_view(["GET", "POST", "PUT"])
+def my_company(request):
+    if request.method == "POST":
+        body = parse(CompanyIn, request.data)
+        try:
+            c = company_service.create_for(User.objects.get(id=request.user.id), body.model_dump())
+        except AuthError as e:
+            fail(e.status, e.message)
+        return Response(company_out(Company.objects.select_related("created_by", "updated_by").get(id=c.id)), status=201)
+    if request.user.company_id is None:
+        fail(404, "You have not added a company yet")
+    c = Company.objects.select_related("created_by", "updated_by").get(id=request.user.company_id)
     if request.method == "PUT":
+        require_superadmin(request.user)
         body = parse(CompanyUpdateIn, request.data)
         try:
             company_service.update(c, body.model_dump(exclude_unset=True), request.user.id)
         except AuthError as e:
             fail(e.status, e.message)
-        c = _qs().get(id=company_id)
+        c = Company.objects.select_related("created_by", "updated_by").get(id=c.id)
     return Response(company_out(c))

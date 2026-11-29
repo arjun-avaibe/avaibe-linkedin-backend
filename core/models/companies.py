@@ -7,7 +7,11 @@ from core.models.base import Audited
 
 class Company(Audited):
     """A customer organisation. Its people (users.company_id) only ever see its own accounts and data.
-    Created by a super admin, who then invites the company's first admin."""
+    Created through "Create an account"; the person who creates it becomes its super admin.
+
+    super_admin: the company's one super admin. Their colleagues are its admins (users with this company_id).
+    Handing over is a single change to this column, so the previous super admin becomes an admin in the same step
+    and there is never a moment with two or none. PROTECT: the super admin can't be deleted before handing over."""
 
     name = models.CharField(max_length=200)
     # Short unique handle (lowercase, dashes), e.g. "avaibe"; stable even if the display name changes
@@ -17,6 +21,9 @@ class Company(Audited):
     industry = models.CharField(max_length=120, null=True, blank=True)
     # Inactive: nobody in the company can sign in (their sessions end on the next request); data is kept
     is_active = models.BooleanField(default=True)
+    super_admin = models.OneToOneField(
+        "core.User", on_delete=models.PROTECT, null=True, blank=True, related_name="+", db_column="super_admin_id"
+    )
     # The account people without "can switch accounts" are limited to
     default_account = models.ForeignKey(
         "core.Account", on_delete=models.SET_NULL, null=True, blank=True, related_name="+", db_column="default_account_id"

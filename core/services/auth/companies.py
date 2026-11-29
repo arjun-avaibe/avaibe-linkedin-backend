@@ -1,9 +1,10 @@
-"""Creating and changing companies (super admins only; the views check that)."""
+"""Creating companies (through "Create an account") and changing a company's own details (its super admin; the
+views check that)."""
 
 from django.db import transaction
 from django.utils.text import slugify
 
-from core.models import Account, Company
+from core.models import Account, Company, User
 from core.services.auth import AuthError
 from core.services.auth.audit import stamp
 from core.services.auth.tokens import revoke_user_sessions
@@ -20,19 +21,35 @@ def _unique_slug(name: str, exclude: int | None = None) -> str:
 
 
 def create(data: dict, actor_id: int | None) -> Company:
-    if Company.objects.filter(name__iexact=data["name"].strip()).exists():
-        raise AuthError("exists", "A company with this name already exists", status=409)
     c = Company(**{k: data.get(k) for k in FIELDS if k in data}, slug=_unique_slug(data["name"]))
     stamp(c, actor_id, created=True)
     c.save()
     return c
 
 
+def create_for(user: User, data: dict) -> Company:
+    """A person without a company adds theirs (sign-up page 2, or "Add company" in the app): they become its super
+    admin. One company per person. data["linkedin_url"], when given, becomes the company's first tracked LinkedIn
+    page (and the page the app opens on)."""
+    linkedin_url = data.pop("linkedin_url", None)
+    with transaction.atomic():
+        user = User.objects.select_for_update().get(id=user.id)
+        if user.company_id:
+            raise AuthError("has_company", "You already belong to a company", status=409)
+        c = create(data, user.id)
+        page = Account.objects.create(name=c.name, kind="company", linkedin_url=linkedin_url, company=c) if linkedin_url else None
+        Company.objects.filter(id=c.id).update(super_admin_id=user.id, default_account=page)
+        user.company = c
+        stamp(user, user.id)
+        user.save(update_fields=["company", "updated_by", "updated_at"])
+        c.super_admin_id = user.id
+    return c
+
+
 def update(c: Company, data: dict, actor_id: int | None) -> Company:
     data = {k: v for k, v in data.items() if v is not None or k in ("website", "industry", "default_account_id")}
-    name = (data.get("name") or c.name).strip()
-    if Company.objects.filter(name__iexact=name).exclude(id=c.id).exists():
-        raise AuthError("exists", "A company with this name already exists", status=409)
+    if data.get("name"):
+        data["name"] = " ".join(data["name"].split())
     for k in FIELDS:
         if k in data:
             setattr(c, k, data[k])

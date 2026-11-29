@@ -99,7 +99,8 @@ _db_url = _db_url.replace("postgresql+psycopg://", "postgresql://")  # accept th
 DATABASES = {"default": dj_database_url.parse(_db_url, conn_max_age=60)}
 
 AUTH_USER_MODEL = "core.User"
-AUTHENTICATION_BACKENDS = ["django.contrib.auth.backends.ModelBackend"]
+# Used by the database screens (/admin) only: the app signs people in with its own tokens (core/services/auth)
+AUTHENTICATION_BACKENDS = ["core.auth.admin_backend.AdminSignInBackend"]
 
 # Passwords are hashed, never encrypted: a one-way Argon2id hash with a random salt per password, so nobody (us
 # included) can turn a stored value back into the password. Signing in hashes what was typed and compares.
@@ -112,9 +113,9 @@ PASSWORD_HASHERS = [
 ]
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
-    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 10}},
-    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
-    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 8}},
+    # At least one letter and one number (the sign-up screen shows the same two rules as a checklist)
+    {"NAME": "core.services.auth.passwords.LetterAndNumberValidator"},
 ]
 
 # Sessions: httpOnly cookie, Lax (sent on the Microsoft redirect back, not on cross-site requests)
@@ -173,7 +174,7 @@ LOGGING = {
     },
 }
 
-# Outgoing email (invitations), over SMTP: Microsoft 365, Google Workspace or any provider. Off until EMAIL_HOST
+# Outgoing email (sign-up confirmation, invitations, password reset) over SMTP, e.g. an email-sending service. Off until EMAIL_HOST
 # and DEFAULT_FROM_EMAIL are set; until then the app shows the invitation link to copy instead.
 # Development: django.core.mail.backends.console.EmailBackend prints emails to the server log instead of sending
 EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend")

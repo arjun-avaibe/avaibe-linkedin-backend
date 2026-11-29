@@ -7,14 +7,16 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from core.schemas.common import Dimension
 
-AccountKind = Literal["company", "founder", "personal"]
+# Only company pages can be added for now (founder and personal profiles are not part of the app; see
+# core.auth.permissions.SHOWN_KINDS)
+AccountKind = Literal["company"]
 
 class AccountIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    kind: AccountKind
+    kind: AccountKind = "company"
     linkedin_url: str | None = Field(default=None, max_length=500)
     is_test: bool = False
-    # Super admins only: which company it belongs to (company admins always add to their own)
+    # Ignored: a page always belongs to the company of the person adding it
     company_id: int | None = None
 
 class AccountOut(AccountIn):

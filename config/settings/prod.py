@@ -23,3 +23,11 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool("SECURE_HSTS_INCLUDE_SUBDOMAINS", Fals
 
 # Render (and any load balancer in front) redirects HTTP to HTTPS before requests reach Django
 SILENCED_SYSTEM_CHECKS = ["security.W008"]
+
+# Sign-up, invitations and password resets are emailed, with links back to the app. Without these the site would
+# start but nobody could create an account or reset a password, so production refuses to start instead.
+_frontend = env_required("FRONTEND_URL")
+if COOKIE_SECURE and not _frontend.startswith("https://"):
+    raise RuntimeError("FRONTEND_URL must start with https:// (the links in emails open the app)")
+env_required("EMAIL_HOST")
+env_required("DEFAULT_FROM_EMAIL")

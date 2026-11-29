@@ -6,7 +6,7 @@ from rest_framework.response import Response
 
 from core.api.errors import fail
 from core.api.params import parse
-from core.auth.permissions import check_account, require
+from core.auth.permissions import check_account
 from core.common.timeutil import as_utc
 from core.models import Account, AccountDoc
 from core.schemas.accounts import KINDS
@@ -32,12 +32,11 @@ def account_doc(request, account_id: int, kind: str):
     if request.method == "GET":
         return Response(_out(kind, AccountDoc.objects.filter(account_id=account_id, kind=kind).first()))
 
-    require(user, "editor")
     body = parse(KINDS[kind], request.data)
     doc, _ = AccountDoc.objects.update_or_create(
         account_id=account_id,
         kind=kind,
-        defaults={"data": body.model_dump(mode="json"), "updated_by": None if user.dev else user.email},
+        defaults={"data": body.model_dump(mode="json"), "updated_by": user.email},
     )
     return Response(_out(kind, doc))
 

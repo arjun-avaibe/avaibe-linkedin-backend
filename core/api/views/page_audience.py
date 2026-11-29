@@ -9,7 +9,7 @@ from rest_framework.response import Response
 
 from core.api.errors import NO_CONTENT, fail
 from core.api.params import parse
-from core.auth.permissions import check_account, require
+from core.auth.permissions import check_account
 from core.models import PAGE_DAILY_FIELDS, Account, PageAudience, PageDaily
 from core.schemas.accounts import PageAudienceIn
 from core.serializers import page_audience_shares
@@ -56,7 +56,6 @@ def page_audience(request, account_id: int):
             )
         return Response(out)
 
-    require(user, "editor")
     if request.method == "DELETE":
         try:
             as_of = date.fromisoformat(request.query_params.get("as_of", ""))

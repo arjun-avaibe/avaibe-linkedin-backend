@@ -48,7 +48,6 @@ class TrendIdea(BaseModel):
     format: str = Field(description="Suggested format: carousel, image, short video, poll, article, text")
     look: str = Field(description="Visual direction in one sentence (style, colours, photography); borrow styles, never other brands' logos or artwork")
     image_prompt: str = Field(description="A ready prompt for an outside image tool, describing the visual without any third-party logos, characters or artwork")
-    voice: Literal["company page", "founder"] = Field(description="Better from the company page or from a founder's profile")
     use_by: str = Field(description="Date after which the idea feels late, YYYY-MM-DD")
     risks: list[str] = Field(description="What could go wrong (conflicting sources, sensitivity, vendor bias); empty if none")
     confidence: Literal["high", "medium", "low"] = Field(description="How well the sources support the trend")

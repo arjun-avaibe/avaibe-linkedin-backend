@@ -13,7 +13,7 @@ from rest_framework.response import Response
 
 from core.api.errors import fail
 from core.api.params import int_param
-from core.auth.permissions import check_account, require
+from core.auth.permissions import check_account
 from core.models import Account
 from core.services.imports import plan_excel
 
@@ -28,7 +28,6 @@ def template(request):
 @api_view(["POST"])
 def import_plan(request):
     user = request.user
-    require(user, "editor")
     account_id = int_param(request, "account_id", required=True)
     if not Account.objects.filter(id=account_id).exists():
         fail(404, "Account not found")

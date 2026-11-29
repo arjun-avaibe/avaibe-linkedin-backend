@@ -24,7 +24,7 @@ core/
     errors.py               ApiError, fail(status, detail), the {"detail": ...} error format
     params.py               parse(Schema, body), int_param(), choice_param()
   auth/                     Who is asking and what they may do
-    authentication.py       Access-token cookie (DRF authentication), local mode, read-only demo
+    authentication.py       Access-token cookie (DRF authentication); no sign-in-free mode
     cookies.py              The access and refresh cookies
     permissions.py          require(user, role), check_account(), allowed_account_ids() (company-scoped)
     microsoft.py            Microsoft Entra ID (MSAL) client
@@ -130,8 +130,8 @@ Example: `GET /api/posts/<id>/summary`.
        return Response(summaries.post_summary(post, body.length))
    ```
 4. **Route** in `core/api/urls.py`: `path("posts/<int:post_id>/summary", posts.post_summary)`.
-5. **Test** in `core/tests/test_<area>.py`: call the endpoint with `APIClient` and patch
-   `core.auth.authentication.auth_enabled` to `False` for local mode (see existing tests).
+5. **Test** in `core/tests/test_<area>.py`: call the endpoint with `APIClient` inside `with as_owner():`
+   (`core/tests/factories.py`), which signs the calls in as a test company's super admin (see existing tests).
 
 Every endpoint must check account access (`check_account`, or a getter that filters by `allowed_account_ids`).
 Hiding something in the UI is not access control.

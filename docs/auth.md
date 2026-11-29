@@ -6,9 +6,22 @@ How people sign in, how companies are kept apart, and how the tables relate.
 - Logic: `core/services/auth/` (no HTTP), `core/services/settings_store.py`
 - HTTP: `core/auth/` (authentication, permissions, cookies), `core/api/views/{auth,team,companies,settings}.py`
 - Tests: `core/tests/test_auth.py`, `core/tests/test_company_settings.py`
-- Migrations: `0022` to `0027` (listed at the end)
+- Migrations: `0022` to `0031` (listed at the end)
 
-**Owner** in the app is the role value `superadmin` in the database. The label changed; the stored value didn't.
+**Two roles per company.** Each company has exactly one **super admin** (`companies.super_admin_id`, shown as "Owner" in
+the app) and any number of **admins** (everyone else in the company). A person belongs to at most one company: none right after
+sign-up if they skipped the company step. There is no sign-in-free or demo mode: every request needs a real account.
+
+| | Admin | Super admin |
+|---|---|---|
+| Posts, publishing, data, suggestions, leads, knowledge, AI | yes | yes |
+| Invite and remove admins | | yes |
+| Add, edit and remove LinkedIn pages; connect them to LinkedIn | | yes |
+| Company details and settings (brand kit, audience, performance rules, default page) | | yes |
+| Transfer ownership to an admin (then becomes an admin) | | yes |
+
+API shape of a company's team (`GET /api/team`): `{"company_id": 1, "super_admin_id": 32, "admin_ids": [10, 15, 20], ...}`.
+The super admin is a single id; admins are a list.
 
 ## 1. Table groups
 
@@ -17,7 +30,7 @@ The tables fall into three groups, kept apart on purpose:
 | Group | Tables | Holds |
 |---|---|---|
 | Identity | `users`, `companies` | Who people are and which company they belong to |
-| Sign-in state | `auth_sessions`, `auth_refresh_tokens`, `auth_invitations`, `auth_password_resets`, `auth_login_attempts`, `auth_flows` | Sessions, tokens, links, failed attempts. These tables describe no one: they only point at `users.id` |
+| Sign-in state | `auth_sessions`, `auth_refresh_tokens`, `auth_invitations`, `auth_signup_requests`, `auth_password_resets`, `auth_login_attempts`, `auth_rate_events`, `auth_flows` | Sessions, tokens, links, failed attempts. These tables describe no one: they only point at `users.id` |
 | Company data | `company_settings`, `accounts` (and through it posts, leads...), `knowledge_sources` | Each row belongs to one company, directly or through its account |
 
 Tokens never sit in `users` or `companies`. Removing a token table would not change who anyone is or which company they
@@ -26,11 +39,12 @@ belong to.
 ## 2. Relations
 
 ```
-companies ─┬─< users                    users.company_id            (NULL only for owners)
+companies ─┬─< users                    users.company_id            (null = no company yet)
+           ├── super_admin_id ─────────> users.id   (one per company, unique, PROTECT)
            ├─< accounts ─< posts, leads… accounts.company_id
            ├─< knowledge_sources        knowledge_sources.company_id
            ├─< company_settings         company_settings.company_id (one row per section)
-           ├─< auth_invitations         auth_invitations.company_id (NULL = inviting an owner)
+           ├─< auth_invitations         auth_invitations.company_id (required)
            └── default_account_id ────> accounts.id
 
 users ─┬─< auth_sessions ─< auth_refresh_tokens
@@ -53,18 +67,22 @@ users ─┬─< auth_sessions ─< auth_refresh_tokens
 |---|---|---|
 | `id` | bigint PK | |
 | `email` | varchar(320), unique | Stored lowercase |
-| `name` | varchar(200), null | |
+| `name` | varchar(200), null | Display name used across the app ("First Last") |
+| `first_name`, `last_name` | varchar(100) | From sign-up |
+| `date_of_birth` | date, null | From sign-up; at least 16 years old |
+| `gender` | varchar(20) | `female` / `male` / `custom` (blank for people who joined before these details were asked) |
+| `gender_custom` | varchar(50) | Optional text when `gender = custom` |
+| `phone` | varchar(20) | Mobile number in international format (`+971501234567`). Stored, not verified (no SMS) |
 | `password` | varchar(128) | Argon2id hash with its own salt (`argon2$argon2id$v=19$...`). Starts with `!` = no password (Microsoft only) |
-| `role` | varchar(20) | `viewer` < `editor` < `admin` < `superadmin` (Owner) |
-| `can_switch_accounts` | bool | Admins and owners can always switch, whatever this says |
-| `company_id` | FK → `companies.id`, null, PROTECT | |
+| `company_id` | FK → `companies.id`, null, PROTECT | Null until the person adds a company or accepts an invitation, and after being removed from one |
 | `is_active` | bool | Off = signed out on the next request and can't sign in |
+| `is_staff` | bool | Platform staff who may open the database screens (`/admin`). Not a role in the app; set only with `manage.py grant_staff <email>` |
 | `last_login` | timestamptz, null | |
 | `created_at`, `updated_at` | timestamptz | |
-| `created_by`, `updated_by` | FK → `users.id`, null, SET NULL | `created_by` = who invited them |
+| `created_by`, `updated_by` | FK → `users.id`, null, SET NULL | `created_by` = who invited them, or themselves after "Create an account" |
 
-Constraint `user_company_unless_superadmin`: `company_id` is required unless `role = 'superadmin'`. Owners belong to no
-company, so they can manage every company.
+There is no `role` column. A person's role is read from their company: `superadmin` if `companies.super_admin_id` is
+their id, `admin` for anyone else in the company, and none without a company. Storing it once means there can never be two super admins, none, or a mismatch.
 
 ### `companies`
 
@@ -76,8 +94,9 @@ company, so they can manage every company.
 | `website` | varchar(300), null | |
 | `country` | varchar(2) | ISO 3166-1 code, default `AE` |
 | `industry` | varchar(120), null | |
-| `is_active` | bool | Off (suspended) = everyone in it is signed out at once; data is kept |
-| `default_account_id` | FK → `accounts.id`, null, SET NULL | The account people without "can switch accounts" see |
+| `is_active` | bool | Off (suspended, by staff in `/admin`) = everyone in it is signed out at once; data is kept |
+| `super_admin_id` | FK → `users.id`, unique, null, PROTECT | The company's one super admin. Null only for a company with no people. PROTECT: they can't be deleted before handing over |
+| `default_account_id` | FK → `accounts.id`, null, SET NULL | The LinkedIn page the app opens on for everyone in the company |
 | `created_at`, `updated_at`, `created_by`, `updated_by` | | As on `users` |
 
 ### Audit columns
@@ -85,16 +104,41 @@ company, so they can manage every company.
 `created_at`, `updated_at`, `created_by` and `updated_by` come from one abstract model, `core/models/base.py: Audited`.
 `users`, `companies` and `company_settings` all use it, so the definition is the same everywhere. Services fill
 `created_by` / `updated_by` with the acting person's `users.id` (`core/services/auth/audit.py: stamp()`). NULL means the
-system: a migration, a command, or local mode.
+system: a migration or a command.
 
-### The owner and the keys
+### The super admin and the keys
 
-- An owner is a normal `users` row: `role = 'superadmin'`, `company_id` NULL.
-- The first owner is created with `python manage.py createsuperuser`, or by listing their email in `ADMIN_EMAILS` and
-  signing in with Microsoft. Their own `created_by` is NULL, because nobody created them.
-- Everything an owner creates (companies, invitations, settings) records their `users.id` in `created_by` /
-  `invited_by`.
-- There is always at least one active owner: removing, demoting or deactivating the last one is refused.
+- Sign-up has two pages. Page 1 creates the person (after the email is confirmed); page 2 adds their company with
+  `POST /api/company`, which makes them its super admin. Page 2 can be skipped: "Add company" stays in the sidebar
+  switcher and the profile menu until they add one. The person's own `created_by` and the company's `created_by`
+  are their own `users.id`.
+- Someone without a company can only reach their own sign-in details, `POST /api/company`, and invitations sent to
+  their email (`GET /api/auth/me` lists them; `POST /api/auth/invitations/<id>/accept` joins as an admin). Every
+  other endpoint answers 403 "Add your company first" (`core/auth/authentication.py: IsSignedIn`).
+- Admins join through an invitation from the super admin (`auth_invitations.invited_by` = the super admin).
+- **Transfer ownership** (`POST /api/team/<id>/transfer-ownership`) changes `companies.super_admin_id` to the chosen
+  admin in one transaction, under a row lock. The previous super admin becomes an admin in the same step.
+- What a transfer changes and doesn't:
+
+  | Row | `created_by`, `created_at` | `updated_by`, `updated_at` |
+  |---|---|---|
+  | `companies` | unchanged | the previous super admin, now |
+  | both `users` rows | unchanged | the previous super admin, now |
+
+  `created_*` never change after a row is created; `updated_*` record the last change, which is what they are for.
+- The super admin can't remove themselves or be removed: they transfer ownership first.
+- **Delete account** (Profile, `core/services/auth/account_deletion.py`): an admin's account is deleted and their work stays
+  (`created_by` becomes NULL). When the super admin deletes their account, the company goes too, whoever else is in
+  it: its accounts and everything under them, knowledge, settings, invitations and uploaded post images. The other
+  members are taken out of the company and signed out. Confirmed with the password and, for the super admin, the
+  company's name.
+- Removing an admin takes them out of the company (`company_id` becomes null) and signs them out; their account and
+  everything they created stay.
+- A company created before sign-up existed (e.g. AVAIBE's imported data) gets its first super admin with
+  `manage.py create_owner --company <slug> --email <email> --name <name>` (asks for the password). It refuses if the
+  company already has one.
+- `manage.py createsuperuser` is disabled, because every account belongs to a company. Platform staff sign up like
+  anyone else, then `manage.py grant_staff <email>` opens the database screens for them.
 
 ## 4. Sign-in state
 
@@ -102,9 +146,11 @@ system: a migration, a command, or local mode.
 |---|---|---|
 | `auth_sessions` | `id` uuid PK, `user_id` FK CASCADE, `method` varchar(20) (`password` / `microsoft`), `user_agent` varchar(300), `created_at`, `last_used_at`, `expires_at`, `revoked_at` null, `revoked_reason` varchar(30) | One row per signed-in device. Index `auth_sess_user_active (user_id, revoked_at)` |
 | `auth_refresh_tokens` | `id`, `session_id` FK CASCADE, `token_hash` varchar(64) unique, `created_at`, `expires_at`, `used_at` null | Only the SHA-256 hash is stored |
-| `auth_invitations` | `id`, `email` varchar(320), `company_id` FK null CASCADE, `role`, `can_switch_accounts`, `token_hash` varchar(64) unique, `invited_by` FK null, `created_at`, `expires_at`, `accepted_at` null, `accepted_user_id` FK null, `revoked_at` null, `emailed_at` null | Single-use sign-up links, valid 7 days. `emailed_at` = when the current link was emailed. Index `auth_inv_email` |
+| `auth_invitations` | `id`, `email` varchar(320), `company_id` FK CASCADE, `token_hash` varchar(64) unique, `invited_by` FK null, `created_at`, `expires_at`, `accepted_at` null, `accepted_user_id` FK null, `revoked_at` null, `emailed_at` null | Single-use sign-up links for admins, valid 7 days. `emailed_at` = when the current link was emailed. Index `auth_inv_email` |
 | `auth_password_resets` | `id`, `user_id` FK CASCADE, `token_hash` varchar(64) unique, `created_at`, `expires_at`, `used_at` null | Forgot-password links, single use, valid 60 minutes. Index `auth_reset_user_created (user_id, created_at)` |
 | `auth_login_attempts` | `id`, `email` varchar(320), `created_at` | Failed passwords only; old rows are deleted as new ones are checked |
+| `auth_signup_requests` | `id`, `email`, `first_name`, `last_name`, `date_of_birth`, `gender`, `gender_custom`, `phone`, `password_hash` varchar(256), `token_hash` varchar(64) unique, `created_at`, `expires_at`, `confirmed_at` null, `user_id` FK SET_NULL null | Self-service sign-ups waiting for email confirmation. Nothing is written to `users` or `companies` until the link is opened, so an unconfirmed address never becomes an account or blocks the real owner of that email. Holds an Argon2id hash of the chosen password, never the password. Unconfirmed rows are deleted a day after they expire. Index `auth_signup_email_created (email, created_at)` |
+| `auth_rate_events` | `id`, `kind` varchar(30) (`signin_failed` / `reset_requested` / `signup_requested`), `ip_hash` varchar(64), `created_at` | Limits per network. Only an HMAC-SHA256 of the IP address is stored, never the address; rows are deleted once their window passes. Index `auth_rate_kind_ip_time` |
 | `auth_flows` | `state` varchar(128) PK, `flow` json, `created_at` | A Microsoft sign-in in progress |
 
 Values of `revoked_reason`: `signed_out`, `signed_out_remotely`, `password_changed`, `password_reset`, `token_reuse`,
@@ -131,8 +177,14 @@ Values of `revoked_reason`: `signed_out`, `signed_out_remotely`, `password_chang
   turned back into the password by anyone, including us. Signing in hashes what was typed and compares the two.
 - Algorithm: Argon2id with a random salt per password (Django's hasher). Older PBKDF2 hashes still work, and are
   re-hashed with Argon2id at the person's next sign-in.
-- Rules: 10 to 128 characters, not a common password, not only numbers, not similar to the email.
+- Rules: 8 to 128 characters with at least one letter and one number (`LetterAndNumberValidator`), and not similar
+  to the name or email. There is no common-password list (removed at the product owner's request). The sign-up screen shows the first two as a checklist while typing, and
+  asks for the password twice.
 - Lockout: 5 wrong passwords for one email within 15 minutes lock that email for 15 minutes.
+- Limit per network: 20 failed sign-ins from one IP address within 15 minutes, whichever accounts were tried, block
+  that address for the rest of the window. This catches one source trying a common password on many accounts
+  ("password spraying"), which the per-email lockout can't see. The limit is generous because a whole office or school
+  can share one address.
 - "No such email" and "wrong password" give the same message and take the same time, so the form can't be used to
   find out who has an account.
 - Changing your password signs out your other devices.
@@ -165,14 +217,31 @@ Values of `revoked_reason`: `signed_out`, `signed_out_remotely`, `password_chang
   account-scoped endpoint goes through it, so posts, leads, analytics and AI runs are all limited to the company.
 - Knowledge sources carry `company_id`. "Applies to every account" means every account of that company.
 - Settings are per company (section 5).
-- Team and invitation endpoints only reach the person's own company. Owners choose a company with `?company_id=`.
-- Owners only: setting names (e.g. `ANTHROPIC_API_KEY`), the Claude key hint, and AI usage and cost across all
-  companies. Everyone else gets a plain message (`core/auth/permissions.py: for_viewer()`).
+- Team, invitation, company and settings endpoints only ever reach the person's own company. No one in the app
+  works across companies.
+- Super admin only: setting names (e.g. `ANTHROPIC_API_KEY`), the Claude key hint, and the company's AI usage and
+  cost. Admins get a plain message (`core/auth/permissions.py: for_viewer()`).
 
 ## 9. Links sent by email
 
 Email is sent over SMTP when `EMAIL_HOST` and `DEFAULT_FROM_EMAIL` are set (`core/services/auth/emails.py`). Without
-them, invitation links are shown to copy, and "Forgot password?" is hidden.
+them, invitation links are shown to copy, and "Forgot password?" and "Create an account" are unavailable. In local
+development only (`DEBUG` on and no mail server), the reset and confirmation links are returned in the API reply as
+`dev_link` and shown on screen instead (`core.conf.dev_links`). Production always has `DEBUG` off.
+
+**Self-service sign-up** ("Create an account" on the sign-in page, `core/services/auth/signups.py`)
+- Page 1: first name, surname, date of birth, gender, mobile number, email and password. The password is checked
+  against the rules (including not being like the name or email) and hashed at once.
+- A confirmation link is emailed, valid 24 hours (`SIGNUP_VERIFY_HOURS`). Opening it confirms the email at once,
+  creates the person (no company yet), signs them in and goes on to page 2 (the company). If the link was already
+  used (for example an email security scanner opened it first), `register/confirm` answers 409 and the page asks them
+  to sign in instead.
+- The reply is the same whether or not the email already has an account. An existing person gets a "you already
+  have an account" email with sign-in and reset links instead, and no second account is made.
+- On page 2, a company name that's already registered is refused (409).
+- At most 3 emails per address per hour (`SIGNUP_EMAILS_PER_HOUR`), 10 requests per IP address per hour
+  (`SIGNUPS_PER_IP`). A newer link replaces an older one.
+- `SIGNUP_ENABLED=false` turns it off, leaving invitations as the only way in.
 
 **Invitations**
 - Inviting someone, or regenerating their link, emails them the link.
@@ -183,7 +252,8 @@ them, invitation links are shown to copy, and "Forgot password?" is hidden.
 **Password reset**
 - The request gets the same reply whether or not the email has an account, and the email is sent in the background,
   so response time doesn't reveal it either.
-- At most 3 links per person per hour (`PASSWORD_RESET_PER_HOUR`). A newer link replaces an older one.
+- At most 3 links per person per hour (`PASSWORD_RESET_PER_HOUR`), and 10 requests per IP address per hour
+  (`RESET_REQUESTS_PER_IP`). A newer link replaces an older one.
 - No link for deactivated people or suspended companies.
 - Setting the new password ends every session, clears the sign-in lock and signs this device in.
 
@@ -196,34 +266,46 @@ them, invitation links are shown to copy, and "Forgot password?" is hidden.
 | `POST /api/auth/refresh` | refresh cookie | New access and refresh tokens |
 | `POST /api/auth/logout` | signed in | Ends this session |
 | `POST /api/auth/password` | signed in | Change (or first set) your password |
+| `POST /api/auth/account/delete` | signed in | Delete your own account (password; a super admin also types the company name). A super admin's company is deleted with all its data; its other members keep their accounts without a company |
 | `GET /api/auth/sessions` | signed in | Your signed-in devices |
 | `DELETE /api/auth/sessions/<id>`, `POST /api/auth/sessions/sign-out-others` | signed in | Sign out one other device, or all others |
 | `POST /api/auth/password-reset/request` | anyone | Email a reset link |
 | `GET /api/auth/password-reset/check?token=`, `POST /api/auth/password-reset` | valid link | Which account; set the new password |
 | `GET /api/auth/invitation?token=` | anyone | What an invitation link is for |
 | `POST /api/auth/signup` | valid link | Name and password → account, signed in |
+| `POST /api/auth/register` | anyone | Create an account: emails a confirmation link |
+| `GET /api/auth/register/check?token=`, `POST /api/auth/register/confirm` | valid link | What the link is for; confirm → the person is created and signed in |
+| `POST /api/auth/invitations/<id>/accept` | signed in, no company | Join the company that invited your email (as an admin) |
 | `GET /api/auth/microsoft`, `GET /api/auth/callback` | anyone | Microsoft sign-in (also accepts a pending invitation) |
-| `GET, POST /api/companies`, `GET, PUT /api/companies/<id>` | owner | List, create, edit, suspend |
-| `GET, POST /api/team[?company_id=]` | admin | Members and pending invitations; invite |
-| `PUT, DELETE /api/team/<id>` | admin | Change or remove someone |
-| `DELETE /api/team/invitations/<id>`, `POST /api/team/invitations/<id>/renew` | admin | Revoke an invitation, or regenerate its link |
-| `GET /api/settings[?company_id=]` | signed in | The company's settings |
-| `PUT /api/settings/<section>`, `POST /api/settings/<section>/reset` | admin | Save or reset one section |
+| `GET /api/company` | signed in | Your company's details, including `super_admin_id` (404 without a company) |
+| `POST /api/company` | signed in, no company | Add your company (name, LinkedIn company page, website, industry, country): you become its super admin. The LinkedIn page, when given, becomes its first tracked page and the one the app opens on |
+| `PUT /api/company` | super admin | Change the company's name, website, country, industry |
+| `GET /api/team` | signed in | `company_id`, `super_admin_id`, `admin_ids`, members (invitations: super admin only) |
+| `POST /api/team` | super admin | Invite an admin (`{"email": ...}`) |
+| `DELETE /api/team/<id>` | super admin | Take an admin out of the company (not yourself); their account stays |
+| `POST /api/team/<id>/transfer-ownership` | super admin | Make that admin the super admin; you become an admin |
+| `PUT /api/team/default-account/set` | super admin | The page the app opens on |
+| `DELETE /api/team/invitations/<id>`, `POST /api/team/invitations/<id>/renew` | super admin | Revoke an invitation, or regenerate its link |
+| `POST /api/accounts`, `PUT /api/accounts/<id>`, `GET /api/linkedin/auth-url`, `DELETE /api/linkedin/connections/<id>` | super admin | Add or change LinkedIn pages; connect or disconnect them |
+| `GET /api/settings` | signed in | The company's settings |
+| `PUT /api/settings/<section>`, `POST /api/settings/<section>/reset` | super admin | Save or reset one section |
 
-Admins manage viewers and editors in their own company. Only owners change admins and owners, and nobody changes their
-own access.
+There is no endpoint to change a role: the only role change is a transfer of ownership.
 
 ## 11. Configuration (`.env`)
 
 | Setting | Default | Purpose |
 |---|---|---|
-| `AUTH_ENABLED` | `false` | Turns sign-in on. Also on whenever Microsoft sign-in is configured. Off = local mode, where every request acts as an owner |
 | `JWT_SIGNING_KEY` | derived from `DJANGO_SECRET_KEY` | Signs access tokens |
 | `ACCESS_TOKEN_MINUTES` / `REFRESH_TOKEN_DAYS` | 15 / 7 | Token lifetimes |
 | `INVITATION_DAYS` | 7 | Invitation link lifetime |
 | `PASSWORD_RESET_MINUTES` / `PASSWORD_RESET_PER_HOUR` | 60 / 3 | Reset link lifetime and limit |
-| `LOGIN_MAX_FAILURES` / `LOGIN_LOCK_MINUTES` | 5 / 15 | Sign-in lockout |
-| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL` | off | SMTP for invitation and reset emails |
+| `LOGIN_MAX_FAILURES` / `LOGIN_LOCK_MINUTES` | 5 / 15 | Sign-in lockout per email |
+| `SIGNIN_FAILURES_PER_IP` / `RESET_REQUESTS_PER_IP` / `SIGNUPS_PER_IP` | 20 / 10 / 10 | Limits per IP address (per lockout window / per hour / per hour) |
+| `SIGNUP_ENABLED` | `true` | Offer "Create an account" on the sign-in page |
+| `SIGNUP_VERIFY_HOURS` / `SIGNUP_EMAILS_PER_HOUR` | 24 / 3 | Confirmation link lifetime and limit per address |
+| `TRUSTED_PROXY_COUNT` | 0 (Render: 1, set in `render.yaml`) | Proxies in front of the app. The visitor's address is read that many entries from the right of `X-Forwarded-For` (`core/auth/client_ip.py`). Too low: every visitor looks like the proxy and shares one limit. Too high: visitors can fake their address |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL` | off | SMTP for invitation, sign-up confirmation and reset emails |
 | `EMAIL_BACKEND` | SMTP | Development only: the console backend prints emails to the log instead of sending |
 | `FRONTEND_URL` | `http://localhost:5173` | Base address of the links in emails |
 
@@ -237,10 +319,12 @@ own access.
 | `0025_company_settings` | Creates `company_settings`, copies the old app-wide settings to AVAIBE (including the AVAIBE brand kit that used to be the default), drops `app_settings` |
 | `0026_invitation_emailed_at` | Adds `auth_invitations.emailed_at` |
 | `0027_password_resets` | Creates `auth_password_resets` |
+| `0028_rate_events` | Creates `auth_rate_events` |
+| `0029_signup_requests` | Creates `auth_signup_requests` |
+| `0031_personal_details_optional_company` | Adds the personal details to `users` and `auth_signup_requests` (splitting existing names into first name and surname), drops `auth_signup_requests.name` / `company_name` (and unconfirmed sign-ups from the old form), and makes `users.company_id` optional |
+| `0030_two_roles` | Adds `companies.super_admin_id` and `users.is_staff`. Former platform owners join AVAIBE (or the first company) and keep the database screens. Each company's super admin becomes its longest-standing owner, else admin, else member; viewers and editors become admins. Drops `users.role`, `users.can_switch_accounts`, `auth_invitations.role` / `can_switch_accounts`, and makes `company_id` required. No `created_*` value changes |
 
 ## 13. Not done yet
 
-- Per-IP rate limits for sign-in and reset requests. Today the limits are per email, which slows guessing on one
-  account but not attempts spread across many.
 - A history of who changed what. The audit columns record only the creator and the last editor.
 - Microsoft sign-in restricted to each company's own Microsoft tenant. Today one tenant is configured for the whole app.

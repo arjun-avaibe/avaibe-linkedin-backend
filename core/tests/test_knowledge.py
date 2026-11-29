@@ -9,7 +9,7 @@ from rest_framework.test import APIClient
 
 from core.models import Account, Company, KnowledgeChunk, KnowledgeSource
 from core.services import knowledge
-from core.tests.factories import sign_in
+from core.tests.factories import as_owner, sign_in
 
 FAQ = """# Services
 
@@ -66,9 +66,9 @@ class KnowledgeApiTests(TestCase):
         self.company = Company.objects.get_or_create(slug="avaibe", defaults={"name": "AVAIBE"})[0]
         self.acc = Account.objects.create(name="AVAIBE", kind="company", company=self.company)
         self.client = APIClient()
-        self.local = mock.patch("core.auth.authentication.auth_enabled", return_value=False)
-        self.local.start()
-        self.addCleanup(self.local.stop)
+        self.local = as_owner(self.company)
+        self.local.__enter__()
+        self.addCleanup(self.local.__exit__, None, None, None)
 
     def test_add_search_edit_delete(self):
         r = self.client.post("/api/knowledge", {"title": "About AVAIBE", "content": FAQ}, format="json")
@@ -95,16 +95,24 @@ class KnowledgeApiTests(TestCase):
         self.assertEqual(r.status_code, 201)
         self.assertEqual((r.json()["title"], r.json()["kind"], r.json()["file_name"]), ("services", "file", "services.md"))
 
-    def test_viewers_cannot_change_it(self):
+    def test_admins_add_knowledge_too(self):
         from core.models import User
 
-        KnowledgeSource.objects.create(title="x", content="y", chars=1, company=self.company)
-        viewer = User.objects.create_user("v@example.com", role="viewer", company=self.company)
-        Company.objects.filter(id=self.company.id).update(default_account=self.acc)  # viewers only see the default
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=True):
-            sign_in(self.client, viewer)
-            self.assertEqual(self.client.get(f"/api/knowledge?account_id={self.acc.id}").status_code, 200)
-            self.assertEqual(self.client.post("/api/knowledge", {"title": "a", "content": "b"}, format="json").status_code, 403)
+        admin = User.objects.create_user("a@example.com", company=self.company)
+        with mock.patch("core.auth.authentication.user_from_token", side_effect=lambda t: self._real(t)):
+            c = sign_in(APIClient(), admin)
+            self.assertEqual(c.get(f"/api/knowledge?account_id={self.acc.id}").status_code, 200)
+            self.assertEqual(c.post("/api/knowledge", {"title": "a", "content": "b"}, format="json").status_code, 201)
+
+    @staticmethod
+    def _real(token):
+        """The real token check (as_owner replaces it for the rest of this class)."""
+        from core.auth.authentication import CurrentUser
+        from core.services.auth import tokens
+
+        user_id, sid = tokens.read_access(token)
+        session = tokens.active_session(user_id, sid)
+        return CurrentUser.from_user(session.user, str(session.id)) if session else None
 
     def test_applies_to_keeps_pages_apart(self):
         other = Account.objects.create(name="Sister brand", kind="company", company=self.company)
@@ -123,19 +131,18 @@ class KnowledgeApiTests(TestCase):
         hits = self.client.get(f"/api/knowledge/search?q=LMS&account_id={self.acc.id}").json()["results"]
         self.assertEqual({h["source_title"] for h in hits}, {"Company-wide"})
 
-    def test_people_only_see_and_change_their_accounts(self):
+    def test_another_company_cannot_see_or_change_it(self):
         from core.models import User
 
         other = Account.objects.create(name="Sister brand", kind="company", company=self.company)
         own = KnowledgeSource.objects.create(title="Sister only", content="x", chars=1, company=self.company)
         own.accounts.set([other])
-        editor = User.objects.create_user("e@example.com", role="editor", company=self.company)  # no account switching: default account only
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=True), \
-                mock.patch("core.auth.permissions.default_account_id", return_value=self.acc.id):
-            sign_in(self.client, editor)
-            self.assertEqual(self.client.get(f"/api/knowledge/{own.id}").status_code, 404)
-            self.assertEqual(self.client.delete(f"/api/knowledge/{own.id}").status_code, 404)
-            r = self.client.post("/api/knowledge", {"title": "a", "content": "b", "account_ids": [other.id]}, format="json")
+        stranger = User.objects.create_user("s@elsewhere.test", company=Company.objects.create(name="Elsewhere", slug="elsewhere"))
+        with mock.patch("core.auth.authentication.user_from_token", side_effect=lambda t: self._real(t)):
+            c = sign_in(APIClient(), stranger)
+            self.assertEqual(c.get(f"/api/knowledge/{own.id}").status_code, 404)
+            self.assertEqual(c.delete(f"/api/knowledge/{own.id}").status_code, 404)
+            r = c.post("/api/knowledge", {"title": "a", "content": "b", "account_ids": [other.id]}, format="json")
             self.assertEqual(r.status_code, 404)
 
 
@@ -156,11 +163,10 @@ class KnowledgeCompanyTests(TestCase):
 
         from core.models import User
 
-        admin_b = User.objects.create_user("admin@b.example", role="admin", company=b)
+        admin_b = User.objects.create_user("admin@b.example", company=b)
         c = sign_in(APIClient(), admin_b)
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=True):
-            src_a = KnowledgeSource.objects.get(title="A facts")
-            self.assertEqual(c.get(f"/api/knowledge/{src_a.id}").status_code, 404)
-            self.assertEqual(c.get(f"/api/knowledge?account_id={acc_a.id}").status_code, 404)
-            titles = {s["title"] for s in c.get(f"/api/knowledge?account_id={acc_b.id}").json()["sources"]}
-            self.assertEqual(titles, {"B facts"})
+        src_a = KnowledgeSource.objects.get(title="A facts")
+        self.assertEqual(c.get(f"/api/knowledge/{src_a.id}").status_code, 404)
+        self.assertEqual(c.get(f"/api/knowledge?account_id={acc_a.id}").status_code, 404)
+        titles = {s["title"] for s in c.get(f"/api/knowledge?account_id={acc_b.id}").json()["sources"]}
+        self.assertEqual(titles, {"B facts"})

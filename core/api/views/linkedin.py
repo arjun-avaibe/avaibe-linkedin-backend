@@ -8,7 +8,7 @@ from rest_framework.response import Response
 
 from core.api.errors import NO_CONTENT, fail
 from core.api.params import int_param
-from core.auth.permissions import allowed_account_ids, check_account, for_viewer, is_owner, require
+from core.auth.permissions import allowed_account_ids, check_account, for_viewer, is_owner, require_superadmin
 from core.common.crypto import TokenKeyError, encrypt
 from core.common.timeutil import as_utc, now_utc
 from core.conf import (
@@ -68,7 +68,7 @@ def connections(request):
 @api_view(["GET"])
 def auth_url(request):
     user = request.user
-    require(user, "editor")
+    require_superadmin(user)
     if not linkedin_configured():
         fail(
             400,
@@ -152,7 +152,7 @@ def callback(request):
 def disconnect(request, account_id: int):
     """Removes the stored token. To fully revoke, also remove the app under
     LinkedIn Settings → Data privacy → Permitted services."""
-    require(request.user, "editor")
+    require_superadmin(request.user)
     check_account(request.user, account_id)
     LinkedInConnection.objects.filter(account_id=account_id).delete()
     return Response(status=NO_CONTENT)

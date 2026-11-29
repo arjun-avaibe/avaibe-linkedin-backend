@@ -1,58 +1,117 @@
-# Hosting the demo (free): GitHub → Neon + Render + Vercel
+# Hosting: GitHub → Neon + Render + Vercel
 
-The hosted copy shows **synthetic data only** ("Demo company" and two demo founders). AVAIBE's real exports,
-the real database and every `.env` file stay on the laptop; `.gitignore` keeps them out of GitHub.
+The hosted app runs with **real accounts**: people create an account, confirm their email, add their company and
+invite colleagues. There is no demo sign-in and no sample-data mode. The design of sign-in, tokens, roles and the
+tables is in [docs/auth.md](docs/auth.md).
 
-| Part | Host (free tier) | What runs there |
+| Part | Host | What runs there |
 |---|---|---|
-| Code | GitHub, two **private** repositories | **avaibe-linkedin-backend** (this one: Django API) and **avaibe-linkedin-frontend** (React screens), each without what its `.gitignore` excludes |
-| Database | Neon (PostgreSQL) | the demo data |
+| Code | GitHub, two **private** repositories | **avaibe-linkedin-backend** (this one: Django API) and **avaibe-linkedin-frontend** (React screens) |
+| Database | Neon (PostgreSQL) | all data |
 | API | Render (web service) | this repository (`render.yaml`) |
-| Screens | Vercel | the frontend repository (its `vercel.json`) |
+| Screens | Vercel | the frontend repository (`vercel.json`) |
+| Email | an email-sending service over SMTP (e.g. Brevo, SendGrid, Amazon SES, Postmark) | sign-up confirmation, invitations, password reset |
 
-Vercel forwards `/api/...` to Render, so the browser only ever talks to the Vercel address.
+Vercel forwards `/api/...` to Render, so the browser only ever talks to the Vercel address (one site: cookies and
+the CSRF check work without cross-site settings).
 
-> Limits to know: Render's free server sleeps after ~15 minutes idle, so the first visit after a pause takes
-> 30–60 s. Vercel's free (Hobby) plan is meant for personal, non-commercial use. The demo runs without
-> sign-in (local mode), so `render.yaml` sets `READ_ONLY_WITHOUT_SIGNIN=true`: the API then refuses every change
-> (anyone can view, nobody can edit). Re-run step 3 to reload the data. Once Microsoft sign-in is set up, roles
-> apply instead: Viewer < Editor < Approver < Admin < Super admin.
+## 1. Settings on Render
 
-## 1. GitHub
-Both repositories already exist and are pushed (pranav161203/avaibe-linkedin-backend and
-pranav161203/avaibe-linkedin-frontend). On the laptop they are the `server` and `frontend` folders of the
-Test2 copy; commit and push each folder on its own. A browser window asks you to sign in to GitHub the first time.
+`render.yaml` creates the service. These values are typed into Render's dashboard (**Environment**), never
+committed. **The API refuses to start if any required one is missing**, so a half-configured deploy can't go live.
 
-## 2. Neon (database)
-1. neon.tech → sign in with GitHub → **New project** (region: AWS Europe (Frankfurt), close to Render's).
-2. **Connect** → copy the connection string (`postgresql://…?sslmode=require`). It is a password: don't paste
-   it into chat, email or code.
+| Setting | Required | Value |
+|---|---|---|
+| `DATABASE_URL` | yes | Neon → Connect → the `postgresql://…?sslmode=require` string |
+| `FRONTEND_URL` | yes | the Vercel address, e.g. `https://avaibe-linkedin-demo.vercel.app` (must be `https://`). Every link in an email opens this address |
+| `CORS_ORIGINS` | yes | the same Vercel address (also used for the CSRF check) |
+| `EMAIL_HOST` | yes | the service's SMTP host, e.g. `smtp-relay.brevo.com` |
+| `EMAIL_PORT` | | `587` (already set) |
+| `EMAIL_HOST_USER` | yes | the SMTP login the service gives you |
+| `EMAIL_HOST_PASSWORD` | yes | the SMTP key/password the service gives you |
+| `DEFAULT_FROM_EMAIL` | yes | `AVAIBE <no-reply@avaibe.com>`: an address on a domain the service has verified |
+| `DJANGO_SECRET_KEY` | set by Render | generated once; changing it signs everyone out |
+| `ALLOWED_HOSTS`, `COOKIE_SECURE`, `BEHIND_PROXY`, `TRUSTED_PROXY_COUNT` | set by `render.yaml` | leave as they are |
 
-## 3. Fill the database with the demo data (from this laptop)
-The demo data is loaded through the local mock LinkedIn API, so this runs on the laptop, once:
-1. Save the Neon string in `.env.deploy` (in this repository's folder) as one line: `DATABASE_URL=postgresql://…`
-   (ignored by git).
-2. With the Test2 backend running (`MOCK_LINKEDIN=1`, port 8002), in this folder:
-   ```powershell
-   .\deploy-seed.ps1          # creates the tables and loads the demo accounts into Neon
-   ```
+Optional: `ANTHROPIC_API_KEY` (Claude features), `SECURE_HSTS_SECONDS=31536000` once the final domain is settled
+(browsers remember it, so turn it on only when the address won't change).
 
-## 4. Render (API)
-1. render.com → sign in with GitHub → **New → Blueprint** → choose **avaibe-linkedin-backend**. It reads `render.yaml`.
-2. When asked, fill in:
-   - `DATABASE_URL`: the Neon string
-   - `CORS_ORIGINS`: the Vercel address from step 5 (you can add it afterwards and redeploy)
-3. Wait for "Live", then open `https://<service>.onrender.com/api/health`: it should show `{"status": "ok"}` (the database is reachable).
-   If Render gave the service a different name than `avaibe-linkedin-demo`, change the address in
-   the frontend repository's `vercel.json` to match, commit and push that repository.
+### Email
 
-## 5. Vercel (screens)
-1. vercel.com → sign in with GitHub → **Add New → Project** → choose **avaibe-linkedin-frontend**.
-2. Framework: Vite (detected). No root directory needed: the app is at the top of the repository.
-3. Environment variable: `VITE_DEMO_BANNER` = `1` (shows "Demo data" across the top).
-4. Deploy. Open the address, sign in with any email (demo sign-in), and check Dashboard and Data.
+Use an email-sending service (Brevo, SendGrid, Amazon SES, Postmark...). They are made for app emails, give an SMTP
+host, login and key, and have free tiers well above this app's volume.
+
+1. Create an account with the service and add the sending domain, **avaibe.com**.
+2. Add the DNS records it shows (SPF, DKIM, usually DMARC) to avaibe.com's DNS. Whoever manages the domain does this;
+   without them the emails land in spam or are refused.
+3. Create an SMTP key, then put the host, port (587), login, key and `DEFAULT_FROM_EMAIL` into Render.
+
+**Why not AVAIBE's Microsoft 365 mailbox:** Microsoft is retiring password sign-in for SMTP. It is switched off by
+default for existing organisations at the end of December 2026 (an admin can switch it back on for a while) and
+removed completely later, with the date to be announced in the second half of 2027. The app's emails would stop
+working then.
+
+## 2. Database (Neon)
+
+1. neon.tech → **New project** (region: AWS Europe (Frankfurt), close to Render's).
+2. **Connect** → copy the connection string. It is a password: don't paste it into chat, email or code.
+
+Tables are created and updated automatically: Render runs `migrate` every time the API starts.
+
+## 3. API (Render)
+
+1. render.com → **New → Blueprint** → choose **avaibe-linkedin-backend**. It reads `render.yaml`.
+2. Fill in the settings from section 1.
+3. Wait for "Live", then open `https://<service>.onrender.com/api/health`: it should show `{"status": "ok"}`.
+   If Render named the service differently than `avaibe-linkedin-demo`, change the address in the frontend
+   repository's `vercel.json`, commit and push.
+
+## 4. Screens (Vercel)
+
+1. vercel.com → **Add New → Project** → choose **avaibe-linkedin-frontend**. Framework: Vite (detected).
+2. Deploy. No environment variables are needed.
+
+## 5. Check the live site (10 minutes)
+
+1. `https://<vercel address>/api/health` shows `{"status": "ok"}`.
+2. `https://<vercel address>/api/health?whoami=1` shows `"your_ip"`: it must be **your own public IP** (compare with
+   any "what is my IP" site). If it shows an address that isn't yours, the limits per network would treat every
+   visitor as one: change `TRUSTED_PROXY_COUNT` on Render (2 = Vercel + Render) and check again.
+3. **Create an account** with a real mailbox: the confirmation email arrives, its link opens the live site (not
+   `localhost`), and you land on "Welcome, <name>".
+4. Add the company, then Settings → Team → invite a second mailbox: the invitation arrives and its link works.
+5. Sign out → **Forgot password?** → the reset email arrives and the new password works.
+
+## 6. The first owner
+
+Whoever creates an account and adds a company is that company's Owner. To give an existing company that has no owner
+its first one (for example data loaded before sign-up existed), run on the laptop, against the hosted database:
+
+```powershell
+# in server/, with DATABASE_URL=postgresql://... in .env.deploy (ignored by git)
+$env:DATABASE_URL = (Get-Content .env.deploy | Where-Object { $_ -match '^DATABASE_URL=' }).Substring(13)
+.\.venv\Scripts\python.exe manage.py create_owner --company <slug> --email you@avaibe.com --name "Your Name"
+Remove-Item Env:DATABASE_URL
+```
+
+It asks for the password. `manage.py grant_staff <email>` opens the database screens (`/admin`) for an account.
+
+## Known limitations
+
+- **Render free plan** sleeps after ~15 minutes idle: the first visit after a pause takes 30–60 seconds. A paid plan
+  removes this.
+- **Limits per network** (failed sign-ins, reset requests, sign-ups per IP address) read the visitor's address from
+  the headers Vercel and Render add. Someone calling the Render address directly instead of the Vercel one can make up
+  that address and avoid these limits; the lock per email (5 wrong passwords → 15 minutes) still applies to them.
+  Closing this needs a secret shared between Vercel and Render (a small Vercel function in front of the API, or a
+  custom domain behind Cloudflare), which can only be tested once deployed.
+- **Vercel's free (Hobby) plan** is meant for personal, non-commercial use: a company product needs the Pro plan.
 
 ## Updating later
-Commit and push the repository that changed: Render redeploys on pushes to the backend repository, Vercel
-on pushes to the frontend repository. A change that needs both (a new screen and its API) is pushed to both,
-backend first, so the new screen never calls an API that isn't live yet.
+
+Commit and push the repository that changed: Render redeploys on pushes to the backend repository, Vercel on pushes
+to the frontend repository. A change that needs both is pushed to both, backend first, so a new screen never calls an
+API that isn't live yet.
+
+The demo seed (`deploy-seed.ps1`, synthetic data through the local mock LinkedIn API) is only for a demo database;
+don't run it against the database real customers use.

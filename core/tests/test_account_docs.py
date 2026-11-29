@@ -1,11 +1,11 @@
 """Account documents (page checklist, competitors, member totals)."""
 
-from unittest import mock
 
 from django.test import TestCase
 from rest_framework.test import APIClient
 
 from core.models import Account
+from core.tests.factories import as_owner
 
 
 class AccountDocTests(TestCase):
@@ -19,7 +19,7 @@ class AccountDocTests(TestCase):
         from core.services.account_docs import competitor_names
 
         base = f"/api/accounts/{self.acc.id}/docs"
-        with mock.patch("core.auth.authentication.auth_enabled", return_value=False):
+        with as_owner():
             r = self.client.get(f"{base}/page_checklist").json()
             self.assertEqual((r["data"], r["updated_at"]), ({"items": {}}, None))  # empty until saved
             r = self.client.put(f"{base}/page_checklist", {"items": {"tagline": {"done": True, "note": "Says UAE"}}}, format="json")
