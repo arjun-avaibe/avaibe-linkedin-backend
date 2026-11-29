@@ -26,4 +26,6 @@ def health(request):
     body = {"status": "ok"}
     if request.GET.get("whoami"):
         body["your_ip"] = client_ip(request)
+        # The caller's own connection path, to set TRUSTED_PROXY_COUNT: the visitor is that many entries from the right
+        body["forwarded_for"] = [p.strip() for p in request.META.get("HTTP_X_FORWARDED_FOR", "").split(",") if p.strip()]
     return JsonResponse(body)
