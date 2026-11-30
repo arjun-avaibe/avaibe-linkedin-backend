@@ -42,7 +42,7 @@ FRAMEWORK_CLASSES = {"Meta", "Command", "IsSignedIn"}
 FRAMEWORK_CLASS_ENDINGS = ("Admin", "Config", "Middleware", "Backend", "Validator", "Filter", "Authentication")
 FRAMEWORK_METHODS = {
     "handle", "add_arguments", "authenticate", "authenticate_header", "has_permission", "has_add_permission",
-    "has_change_permission", "has_perm", "has_perms", "has_module_perms", "create_superuser", "validate", "get_help_text",
+    "has_change_permission", "has_perm", "has_perms", "has_module_perms", "create_superuser", "validate", "get_help_text", "send_messages",
 }
 
 

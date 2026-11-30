@@ -10,7 +10,7 @@ tables is in [docs/auth.md](docs/auth.md).
 | Database | Neon (PostgreSQL) | all data |
 | API | Render (web service) | this repository (`render.yaml`) |
 | Screens | Vercel | the frontend repository (`vercel.json`) |
-| Email | an email-sending service over SMTP (e.g. Brevo, SendGrid, Amazon SES, Postmark) | sign-up confirmation, invitations, password reset |
+| Email | Brevo, an email-sending service (its API over HTTPS) | sign-up confirmation, invitations, password reset |
 
 Vercel forwards `/api/...` to Render, so the browser only ever talks to the Vercel address (one site: cookies and
 the CSRF check work without cross-site settings).
@@ -25,11 +25,9 @@ committed. **The API refuses to start if any required one is missing**, so a hal
 | `DATABASE_URL` | yes | Neon → Connect → the `postgresql://…?sslmode=require` string |
 | `FRONTEND_URL` | yes | the Vercel address, e.g. `https://avaibe-linkedin-demo.vercel.app` (must be `https://`). Every link in an email opens this address |
 | `CORS_ORIGINS` | yes | the same Vercel address (also used for the CSRF check) |
-| `EMAIL_HOST` | yes | the service's SMTP host, e.g. `smtp-relay.brevo.com` |
-| `EMAIL_PORT` | | `587` (already set) |
-| `EMAIL_HOST_USER` | yes | the SMTP login the service gives you |
-| `EMAIL_HOST_PASSWORD` | yes | the SMTP key/password the service gives you |
-| `DEFAULT_FROM_EMAIL` | yes | `AVAIBE <no-reply@avaibe.com>`: an address on a domain the service has verified |
+| `BREVO_API_KEY` | yes | Brevo → SMTP & API → **API keys** → generate. The app sends email through Brevo's API over HTTPS (Render's free plan blocks the SMTP ports) |
+| `DEFAULT_FROM_EMAIL` | yes | e.g. `AVAIBE <you@gmail.com>`: a sender verified in Brevo (see Email below) |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | | SMTP instead of Brevo's API: only works on a paid Render plan. Ignored while `BREVO_API_KEY` is set |
 | `DJANGO_SECRET_KEY` | set by Render | generated once; changing it signs everyone out |
 | `ALLOWED_HOSTS`, `COOKIE_SECURE`, `BEHIND_PROXY`, `TRUSTED_PROXY_COUNT` | set by `render.yaml` | leave as they are |
 
@@ -38,13 +36,20 @@ Optional: `ANTHROPIC_API_KEY` (Claude features), `SECURE_HSTS_SECONDS=31536000` 
 
 ### Email
 
-Use an email-sending service (Brevo, SendGrid, Amazon SES, Postmark...). They are made for app emails, give an SMTP
-host, login and key, and have free tiers well above this app's volume.
+Render's free plan blocks outgoing SMTP (ports 25, 465 and 587, since September 2025), so the app sends through
+**Brevo**'s API over HTTPS instead. Brevo's free plan allows 300 emails a day, far above this app's volume.
 
-1. Create an account with the service and add the sending domain, **avaibe.com**.
-2. Add the DNS records it shows (SPF, DKIM, usually DMARC) to avaibe.com's DNS. Whoever manages the domain does this;
-   without them the emails land in spam or are refused.
-3. Create an SMTP key, then put the host, port (587), login, key and `DEFAULT_FROM_EMAIL` into Render.
+1. Create a Brevo account (brevo.com).
+2. **Senders, domains & dedicated IPs → Senders → Add a sender**: the address emails come from, then confirm it
+   from the email Brevo sends to it. That address goes into `DEFAULT_FROM_EMAIL`.
+3. **SMTP & API → API keys → Generate a new API key**, and put it into Render as `BREVO_API_KEY`. It is a password:
+   don't paste it into chat, email or code.
+4. Save in Render; the API restarts with the new settings.
+
+**For the final setup, send from avaibe.com:** add avaibe.com under **Domains** in Brevo and have whoever manages
+the domain add the DNS records Brevo shows (DKIM, SPF). avaibe.com's DMARC policy quarantines unauthenticated mail,
+so sending as @avaibe.com without those records lands in spam. A Gmail sender works for testing but is more likely to
+land in spam too.
 
 **Why not AVAIBE's Microsoft 365 mailbox:** Microsoft is retiring password sign-in for SMTP. It is switched off by
 default for existing organisations at the end of December 2026 (an admin can switch it back on for a while) and

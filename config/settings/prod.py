@@ -29,5 +29,6 @@ SILENCED_SYSTEM_CHECKS = ["security.W008"]
 _frontend = env_required("FRONTEND_URL")
 if COOKIE_SECURE and not _frontend.startswith("https://"):
     raise RuntimeError("FRONTEND_URL must start with https:// (the links in emails open the app)")
-env_required("EMAIL_HOST")
+if not (os.getenv("BREVO_API_KEY") or os.getenv("EMAIL_HOST")):
+    raise RuntimeError("Set BREVO_API_KEY (email over HTTPS) or EMAIL_HOST (SMTP): the app must be able to send email")
 env_required("DEFAULT_FROM_EMAIL")

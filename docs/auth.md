@@ -303,7 +303,8 @@ There is no endpoint to change a role: the only role change is a transfer of own
 | `SIGNUP_ENABLED` | `true` | Offer "Create an account" on the sign-in page |
 | `SIGNUP_VERIFY_HOURS` / `SIGNUP_EMAILS_PER_HOUR` | 24 / 3 | Confirmation link lifetime and limit per address |
 | `TRUSTED_PROXY_COUNT` | 0 (hosted: 4, set in `render.yaml`) | Proxies in front of the app. The visitor's address is read that many entries from the right of `X-Forwarded-For` (`core/auth/client_ip.py`). Too low: every visitor looks like the proxy and shares one limit. Too high: visitors can fake their address |
-| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL` | off | SMTP for invitation, sign-up confirmation and reset emails |
+| `BREVO_API_KEY`, `DEFAULT_FROM_EMAIL` | off | Invitation, sign-up confirmation and reset emails through Brevo's API over HTTPS (Render's free plan blocks SMTP). Takes priority over SMTP |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS` | off | The same emails over SMTP instead (hosts that allow it) |
 | `EMAIL_BACKEND` | SMTP | Development only: the console backend prints emails to the log instead of sending |
 | `FRONTEND_URL` | `http://localhost:5173` | Base address of the links in emails |
 

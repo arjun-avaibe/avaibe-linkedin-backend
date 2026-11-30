@@ -35,8 +35,11 @@ services:
         value: "4"
       - key: FRONTEND_URL # the Vercel address, e.g. https://avaibe-linkedin-demo.vercel.app (links in emails open it)
         sync: false
-      # Outgoing email (sign-up confirmation, invitations, password reset). Required: the API won't start without
-      # EMAIL_HOST and DEFAULT_FROM_EMAIL. Use an email-sending service's SMTP details (see DEPLOY.md, section Email).
+      # Outgoing email (sign-up confirmation, invitations, password reset). Render's free plan blocks the SMTP ports, so
+      # the app sends through Brevo's API over HTTPS: BREVO_API_KEY + DEFAULT_FROM_EMAIL (a sender verified in Brevo).
+      # The API won't start without one way to send. The EMAIL_* (SMTP) values are only for a paid plan or another host.
+      - key: BREVO_API_KEY
+        sync: false
       - key: EMAIL_HOST
         sync: false
       - key: EMAIL_PORT

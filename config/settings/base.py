@@ -176,10 +176,16 @@ LOGGING = {
     },
 }
 
-# Outgoing email (sign-up confirmation, invitations, password reset) over SMTP, e.g. an email-sending service. Off until EMAIL_HOST
-# and DEFAULT_FROM_EMAIL are set; until then the app shows the invitation link to copy instead.
-# Development: django.core.mail.backends.console.EmailBackend prints emails to the server log instead of sending
-EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend")
+# Outgoing email (sign-up confirmation, invitations, password reset). Two ways to send, with DEFAULT_FROM_EMAIL as sender:
+# - BREVO_API_KEY: Brevo's API over HTTPS (core/integrations/brevo.py). Needed on hosting that blocks SMTP ports
+#   (Render's free plan blocks 25, 465 and 587).
+# - EMAIL_HOST (+ port, login, password): SMTP.
+# Neither set: email is off (local development shows the links on screen instead).
+# Development: EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend prints emails to the server log instead.
+BREVO_API_KEY = os.getenv("BREVO_API_KEY", "")
+EMAIL_BACKEND = os.getenv(
+    "EMAIL_BACKEND", "core.integrations.brevo.EmailBackend" if BREVO_API_KEY else "django.core.mail.backends.smtp.EmailBackend"
+)
 EMAIL_HOST = os.getenv("EMAIL_HOST", "")
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")

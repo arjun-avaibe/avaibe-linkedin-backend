@@ -41,9 +41,9 @@ def dev_links() -> bool:
 
 
 def email_configured() -> bool:
-    """Emails (sign-up, invitations, password reset) are sent when a mail server and a sender address are set (see
-    config/settings/base.py)."""
-    return bool(settings.EMAIL_HOST and settings.DEFAULT_FROM_EMAIL)
+    """Emails (sign-up, invitations, password reset) are sent when a way to send (Brevo's API or an SMTP server) and a
+    sender address are set (see config/settings/base.py)."""
+    return bool((settings.BREVO_API_KEY or settings.EMAIL_HOST) and settings.DEFAULT_FROM_EMAIL)
 
 
 def microsoft_settings() -> tuple[str, str, str]:

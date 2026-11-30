@@ -1,5 +1,5 @@
-"""Invitation, sign-up confirmation and password reset emails. Sent over SMTP when it is configured (core.conf.email_configured); otherwise the person who
-invited copies the link from the app. A failed send never cancels the invitation: the link still works."""
+"""Invitation, sign-up confirmation and password reset emails. Sent when email is configured (core.conf.email_configured:
+Brevo's API or SMTP); otherwise the person who invited copies the link from the app. A failed send never cancels the invitation: the link still works."""
 
 import logging
 from html import escape
@@ -53,7 +53,7 @@ def _send(to: str, subject: str, text: str, html: str, what: str) -> bool:
     msg.attach_alternative(html, "text/html")
     try:
         msg.send()
-    except Exception as e:  # SMTP, network or authentication: the cause goes to the log only
+    except Exception as e:  # network, authentication or refused by the email service: the cause goes to the log only
         log.warning("%s: email not sent (%s)", what, type(e).__name__)
         return False
     return True
