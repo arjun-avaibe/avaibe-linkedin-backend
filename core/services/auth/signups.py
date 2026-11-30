@@ -24,6 +24,7 @@ from core.common.timeutil import as_utc, now_utc
 from core.conf import FRONTEND_URL, SIGNUP_EMAILS_PER_HOUR, SIGNUP_VERIFY_HOURS
 from core.models import SignupRequest, User
 from core.services.auth import AuthError, emails, ratelimit, tokens
+from core.services.auth.addresses import require_deliverable
 from core.services.auth.passwords import check_rules
 
 INVALID = "This confirmation link is invalid or has expired. Create your account again to get a new link."
@@ -42,6 +43,7 @@ def request(details: dict, email: str, password: str, ip: str = "") -> str | Non
     ratelimit.record(ratelimit.SIGNUP_REQUESTED, ip)
     tidy()
     email = email.strip().lower()
+    require_deliverable(email)
     # too short, missing a letter or number, or like the email or name
     check_rules(password, User(email=email, first_name=details["first_name"], last_name=details["last_name"]))
 

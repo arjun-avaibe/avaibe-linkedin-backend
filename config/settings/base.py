@@ -194,3 +194,5 @@ EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)  # STARTTLS on 587
 EMAIL_USE_SSL = env_bool("EMAIL_USE_SSL", False)  # implicit TLS on 465 (use one or the other)
 EMAIL_TIMEOUT = 10  # seconds: a slow mail server must not hold up the request for long
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "")
+# Before emailing a new address (sign-up, invitations), check in DNS that its domain can receive mail
+EMAIL_DOMAIN_CHECK = env_bool("EMAIL_DOMAIN_CHECK", True)

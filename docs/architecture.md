@@ -55,6 +55,8 @@ core/
   integrations/             External APIs. Clients only: no models, no business rules
     claude.py               Anthropic SDK: client(), api_errors(), pricing, token accounting
     microsoft.py            Microsoft Entra ID (MSAL) client
+    brevo.py                Sending email through Brevo's API over HTTPS (a Django email backend)
+    mail_domain.py          Whether an email's domain can receive mail (DNS)
     linkedin/community_api.py   Community Management API reader (real API or the mock)
     linkedin/standardized.py    LinkedIn's fixed codes (company size)
   models/<area>.py          Database models, one file per area; all re-exported from core/models/__init__.py

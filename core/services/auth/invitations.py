@@ -15,6 +15,7 @@ from core.common.timeutil import as_utc, now_utc
 from core.conf import INVITATION_DAYS
 from core.models import Company, Invitation, User
 from core.services.auth import AuthError
+from core.services.auth.addresses import require_deliverable
 from core.services.auth.passwords import set_password
 from core.services.auth.tokens import hash_token
 
@@ -29,6 +30,7 @@ def pending(company_id: int):
 def create(email: str, company: Company, invited_by: int | None) -> tuple[Invitation, str]:
     """A new admin invitation and its one-time token (put it in the link; it can't be read back later)."""
     email = email.strip().lower()
+    require_deliverable(email)
     existing = User.objects.filter(email__iexact=email).first()
     if existing is not None and existing.company_id:
         raise AuthError("exists", "This person already belongs to a company", status=409)

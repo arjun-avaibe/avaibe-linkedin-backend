@@ -5,6 +5,8 @@ import re
 from datetime import datetime
 from typing import Annotated, Literal
 
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import validate_email
 from pydantic import AfterValidator, Field
 
 from core.common.timeutil import from_uae_local
@@ -37,9 +39,13 @@ URL_PATTERN = r"^https?://\S+$"
 
 # ---- cleaning rules
 def clean_email(v: str) -> str:
+    """A properly formed address (Django's standard check: one @, a real domain with a dot, no empty parts), lowercased.
+    Whether the domain can receive mail is checked before sending (core/services/auth/addresses.py)."""
     v = v.strip().lower()
-    if "@" not in v or v.startswith("@") or v.endswith("@") or " " in v:
-        raise ValueError("Enter a valid email address")
+    try:
+        validate_email(v)
+    except DjangoValidationError:
+        raise ValueError("Enter a valid email address") from None
     return v
 
 
@@ -72,10 +78,17 @@ def one_line(v: str) -> str:
     return " ".join(v.split())
 
 
+# A name: letters (any alphabet), with spaces, hyphens, apostrophes and dots between them: "Anne-Marie", "O'Brien",
+# "J. R.", "محمد". No digits or other symbols.
+NAME_PATTERN = re.compile(r"[^\W\d_](?:[^\W\d_]|[ .'’-])*")
+
+
 def _required_name(v: str) -> str:
     v = one_line(v)
     if not v:
         raise ValueError("This field is required")
+    if not NAME_PATTERN.fullmatch(v):
+        raise ValueError("Use letters only")
     return v
 
 
