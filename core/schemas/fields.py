@@ -108,8 +108,9 @@ Email = Annotated[str, Field(min_length=3, max_length=320), AfterValidator(clean
 Password = Annotated[str, Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)]
 PersonName = Annotated[str, Field(min_length=1, max_length=NAME_MAX_LENGTH), AfterValidator(_required_name)]
 LinkToken = Annotated[str, Field(min_length=10, max_length=200)]  # the token in a single-use emailed link
-# A suggestion or idea: "rule:<id>" (data-driven), "ai:<run>:<index>" (Claude idea), "trend:<run>:<index>" (brand trend)
-SuggestionKey = Annotated[str, Field(min_length=1, max_length=120, pattern=r"^(rule:[\w-]+|ai:\d+:\d+|trend:\d+:\d+)$")]
+# A suggestion or idea: "rule:<id>" (data-driven; page set-up and lead rules use ids like "page:tagline",
+# "lead:start"), "ai:<run>:<index>" (Claude idea), "trend:<run>:<index>" (brand trend)
+SuggestionKey = Annotated[str, Field(min_length=1, max_length=120, pattern=r"^(rule:[\w:.-]+|ai:\d+:\d+|trend:\d+:\d+)$")]
 # A time without a time-zone offset is read as UAE local time
 UaeDateTime = Annotated[datetime, AfterValidator(from_uae_local)]
 OptionalUaeDateTime = Annotated[datetime | None, AfterValidator(_uae_time)]

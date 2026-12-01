@@ -137,7 +137,11 @@ class SuggestionDecisionTests(TestCase):
             self.assertEqual(self._put("rule:tag-imported", None).status_code, 200)  # undo
             self.assertFalse(SuggestionDecision.objects.filter(key="rule:tag-imported").exists())
 
+            # Page set-up and lead suggestions (built in the app) carry a second ":" in their ids
+            for key in ("rule:page:tagline", "rule:page:logo_banner", "rule:lead:start", "rule:lead:reply:1x9k2", "rule:lead:topic:3abq0:5"):
+                self.assertEqual(self._put(key, "done").status_code, 200, key)
             self.assertEqual(self._put("bad key!", "done").status_code, 422)
+            self.assertEqual(self._put("rule:lead:topic:School ERP:5", "done").status_code, 422)  # spaces: refused
             self.assertEqual(self._put("rule:x", "maybe").status_code, 422)
 
 class SimilarPostsTests(TestCase):
