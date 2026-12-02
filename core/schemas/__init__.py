@@ -15,6 +15,5 @@ cleaning rules are in fields.py, and the allowed values themselves in core/const
     knowledge.py    KnowledgeIn
     analytics.py    SimilarIn
     decisions.py    DecisionIn
-    experiments.py  ExperimentIn ("Try it"), ExperimentPostsIn
     ai.py           GenerateIn, TrendsIn, PostAssistIn, PostChatIn, ComparePostsIn
 """

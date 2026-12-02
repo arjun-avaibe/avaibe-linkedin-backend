@@ -18,7 +18,6 @@ from core.models.accounts import (
 from core.models.ai import AIRun
 from core.models.auth_tokens import AuthFlow, AuthSession, Invitation, PasswordReset, RateEvent, RefreshToken, SignupRequest
 from core.models.companies import Company, CompanySetting
-from core.models.experiments import Experiment
 from core.models.knowledge import KnowledgeChunk, KnowledgeSource
 from core.models.leads import Lead
 from core.models.posts import (
@@ -36,7 +35,7 @@ from core.models.users import User, UserManager
 
 __all__ = [
     "REF_PREFIX",
-    "AIRun", "Account", "AccountDoc", "AuthFlow", "AuthSession", "Company", "CompanySetting", "Counter", "Experiment", "Invitation", "KnowledgeChunk", "KnowledgeSource", "Lead", "PasswordReset", "RateEvent", "SignupRequest",
+    "AIRun", "Account", "AccountDoc", "AuthFlow", "AuthSession", "Company", "CompanySetting", "Counter", "Invitation", "KnowledgeChunk", "KnowledgeSource", "Lead", "PasswordReset", "RateEvent", "SignupRequest",
     "PageAudience", "PageDaily", "PlannedPost", "Post", "PostAudience", "RefreshToken", "Snapshot", "SuggestionDecision", "User",
     "UserManager", "assign_missing_refs", "next_post_ref",
 ]

@@ -48,8 +48,6 @@ core/
     linkedin_sync.py        Pulling a company page from LinkedIn's Community Management API (used by dev_tools now;
                             ready for when LinkedIn approves the API)
     settings_store.py       Settings edited on the Settings page, per company
-    experiments.py          Tests ("Try it"): a suggestion or idea the team tries, its linked posts, and the result
-                            against the page's typical post (first step of the learning loop)
     suggestion_decisions.py, topics.py
   schemas/<area>.py         What data is accepted (Pydantic): request bodies, and rows of imported files. One file per
                             view (signin, signup, companies, team, posts, planner...); fields.py has the shared field
@@ -65,8 +63,7 @@ core/
   common/                   Small helpers with no app dependencies: timeutil.py (UTC storage, UAE/India display,
                             posting slots), text.py, middleware.py (X-Request-ID and one log line per API call)
   constants/<topic>.py      Fixed values, each list once: post formats, goals, checkpoints, planned statuses, lead
-                            sources and stages, page kinds (SHOWN_KINDS), roles, genders, password limit, test
-                            lengths and thresholds (learning.py)...
+                            sources and stages, page kinds (SHOWN_KINDS), roles, genders, password limit...
   conf.py                   App configuration read from the environment (API keys, LinkedIn/Microsoft settings)
   management/commands/      create_owner (first owner of an existing company), grant_staff (database screens)
   admin.py                  The database screens (/admin), staff only

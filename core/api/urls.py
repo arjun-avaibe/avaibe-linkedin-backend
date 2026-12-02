@@ -11,7 +11,6 @@ from core.api.views import (
     companies,
     decisions,
     docs,
-    experiments,
     health,
     imports,
     knowledge,
@@ -63,10 +62,6 @@ urlpatterns = [
     path("analytics/suggestions", analytics.suggestions),
     path("analytics/similar-posts", analytics.similar_posts),
     path("suggestions/decisions", decisions.decisions),
-    path("experiments", experiments.experiment_list),
-    path("experiments/<int:experiment_id>", experiments.experiment_detail),
-    path("experiments/<int:experiment_id>/posts", experiments.experiment_posts),
-    path("experiments/<int:experiment_id>/stop", experiments.experiment_stop),
     path("analytics/due-snapshots", analytics.due_snapshots),
     # Claude
     path("ai/ideas", ai.ideas),

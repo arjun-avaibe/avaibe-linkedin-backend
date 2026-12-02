@@ -13,7 +13,6 @@ from core.common.timeutil import from_uae_local
 from core.constants.accounts import COMPETITOR_SEGMENTS, SHOWN_KINDS
 from core.constants.ai import ANALYSE_PARTS
 from core.constants.leads import LEAD_SOURCES, LEAD_STAGES
-from core.constants.learning import TEST_METRICS, TEST_WEEKS
 from core.constants.people import GENDERS, NAME_MAX_LENGTH, PASSWORD_MAX_LENGTH
 from core.constants.posts import AUDIENCE_DIMENSIONS, CHECKPOINT_HOURS, FORMATS, GOALS
 from core.constants.publishing import CAROUSEL_THEMES, PLANNED_FORMATS, POLL_DURATIONS
@@ -34,8 +33,6 @@ AnalysePart = Literal[tuple(ANALYSE_PARTS)]  # type: ignore[valid-type]
 Gender = Literal[tuple(GENDERS)]  # type: ignore[valid-type]
 AccountKind = Literal[SHOWN_KINDS]  # type: ignore[valid-type]  # only company pages can be added
 DecisionStatus = Literal[tuple(DECISION_STATUSES)]  # type: ignore[valid-type]
-TestMetric = Literal[tuple(TEST_METRICS)]  # type: ignore[valid-type]
-TestWeeks = Literal[tuple(TEST_WEEKS)]  # type: ignore[valid-type]
 
 URL_PATTERN = r"^https?://\S+$"
 
