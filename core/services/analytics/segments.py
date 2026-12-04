@@ -1,6 +1,7 @@
-"""Target-audience definitions: who counts as "relevant" for AVAIBE.
+"""Target-audience definitions: who counts as "relevant" for the company.
 
-The keyword lists are editable on the Settings page (see settings_store).
+The target market (countries, cities, industries) comes from the market profile (Settings -> Market); the
+decision-maker and job-function keywords from the audience definitions (Settings -> Audience definitions).
 Values are matched case-insensitively as substrings of what LinkedIn shows
 (e.g. "Dubai, United Arab Emirates" matches "dubai").
 
@@ -12,7 +13,7 @@ Each segment uses one dimension, so dimensions are never added together
 
 from typing import Iterable
 
-from core.services import settings_store
+from core.services import market, settings_store
 
 
 def _cfg() -> dict:
@@ -32,22 +33,42 @@ def _share(rows: list[tuple[str, str, float]], dimension: str, keywords: Iterabl
     return min(1.0, sum(s for v, s in dim_rows if _match(v, keywords)))
 
 
-def uae_share(rows: list[tuple[str, str, float]]) -> float | None:
-    c = _cfg()
-    loc = [(v, s) for d, v, s in rows if d == "location"]
+def target_share(rows: list[tuple[str, str, float]]) -> float | None:
+    """The share of viewers in the target countries (and their cities), worked out country by country.
+
+    For each target country: a country-level entry ("Saudi Arabia" alone) already includes its cities, so it is used
+    alone; without one, its places are added up ("Riyadh, Saudi Arabia", or "Riyadh" alone for a known city). Places
+    matching the company's own extra cities count once, unless their country was already counted whole."""
+    p = market.profile()
+    loc = [(v.strip().lower(), s) for d, v, s in rows if d == "location"]
     if not loc:
         return None
-    # A country-level entry ("United Arab Emirates" alone) already includes its cities: use it alone to avoid
-    # double counting. Places LinkedIn lists as "Town, United Arab Emirates" are cities, even if not on our list.
-    country_names = {k.strip().lower() for k in c["uae_country"]}
-    country = [s for v, s in loc if v.strip().lower() in country_names]
-    if country:
-        return min(1.0, max(country))
-    return min(1.0, sum(s for v, s in loc if _match(v, c["uae_country"] + c["uae_cities"])))
+    counted: set[int] = set()
+    whole: set[str] = set()  # countries counted from a country-level entry
+    total = 0.0
+    for name in (n.lower() for n in p["target_country_names"]):
+        level = [i for i, (v, _) in enumerate(loc) if v == name]
+        if level:
+            whole.add(name)
+            picked = level
+        else:
+            picked = [
+                i for i, (v, _) in enumerate(loc)
+                if i not in counted and (name in v or any(p["city_countries"].get(c, "").lower() == name and c in v for c in p["city_countries"]))
+            ]
+        total += sum(loc[i][1] for i in picked)
+        counted.update(picked)
+    for i, (v, s) in enumerate(loc):
+        in_whole_country = any(name in v for name in whole) or p["city_countries"].get(next((c for c in p["city_countries"] if c in v), ""), "").lower() in whole
+        if i not in counted and not in_whole_country and _match(v, p["location_keywords"]):
+            total += s
+    return min(1.0, total)
 
 
-def education_share(rows: list[tuple[str, str, float]]) -> float | None:
-    return _share(rows, "industry", _cfg()["education_industry"])
+def industry_share(rows: list[tuple[str, str, float]]) -> float | None:
+    """The share of viewers in the target industries; None when the company targets every industry."""
+    keywords = market.profile()["industry_keywords"]
+    return _share(rows, "industry", keywords) if keywords else None
 
 
 def decision_maker_share(rows: list[tuple[str, str, float]]) -> float | None:
@@ -66,10 +87,10 @@ def partner_share(rows: list[tuple[str, str, float]]) -> float | None:
 
 def all_shares(rows: list[tuple[str, str, float]]) -> dict[str, float | None]:
     return {
-        "uae_share": uae_share(rows),
-        "education_share": education_share(rows),
+        "target_share": target_share(rows),
+        "industry_share": industry_share(rows),
         "decision_maker_share": decision_maker_share(rows),
-        # The other audience groups AVAIBE tracks (by job function); groups overlap, so they don't add up to 100%
+        # The other audience groups tracked (by job function); groups overlap, so they don't add up to 100%
         "tech_share": tech_share(rows),
         "partner_share": partner_share(rows),
     }

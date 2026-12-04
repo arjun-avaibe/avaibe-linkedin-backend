@@ -4,8 +4,8 @@
 > **avaibe-linkedin-frontend** (the `frontend` folder). Paths such as `server/` and `frontend/` refer to those two
 > folders side by side, as on the laptop.
 
-A web app for companies to grow **relevant LinkedIn reach** for their company page: who sees the posts (UAE
-audiences, decision-makers, schools), what to post next, a publishing queue with approval, and leads.
+A web app for companies to grow **relevant LinkedIn reach** for their company page: who sees the posts (its
+target market, decision-makers, target industries; set per company in Settings → Market), what to post next, a publishing queue with approval, and leads.
 
 | Part | Stack | Folder |
 |---|---|---|
@@ -60,7 +60,7 @@ only) are at http://localhost:5175/admin/.
 
 - **Data:** LinkedIn page exports (content, followers, visitors) and CSV are imported per page. Posts get snapshots at
   1h, 6h, 24h, 48h and 7d; page totals per day; follower and visitor demographics.
-- **Relevant reach:** UAE, education and decision-maker shares of each post's and the page's audience (shares are
+- **Relevant reach:** target-market, target-industry and decision-maker shares of each post's and the page's audience (shares are
   minimums; dimensions are never added together).
 - **Dashboard and Data:** KPIs against the previous period, best posts, formats, posts per week, audience.
 - **Suggestions:** each says what, when and for whom, why (evidence from your data), how it can help or hurt reach,
@@ -74,7 +74,8 @@ only) are at http://localhost:5175/admin/.
 - **Brand:** knowledge base for Claude, competitors.
 - **Accounts:** real sign-in (email + password, or Microsoft), self-service sign-up with email confirmation, one
   company per person, an Owner and admins, invitations, transfer of ownership, deleting your account. See docs/auth.md.
-- **Time zones:** UAE, India or London for display and input; analysis stays in UAE time.
+- **Time zones:** analysis, dates and posting slots use the company's time zone (Settings → Market); each person can
+  show times in the company's zone, their device's or UTC.
 
 ## Definitions
 

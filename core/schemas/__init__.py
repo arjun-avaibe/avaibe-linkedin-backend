@@ -1,7 +1,7 @@
 """What data the API accepts (Pydantic). One file per area, named after the view that uses it; shared field types and
 cleaning rules are in fields.py, and the allowed values themselves in core/constants.
 
-    fields.py       Email, Password, PersonName, LinkToken, UaeDateTime, Format, Goal, LeadSource... and the
+    fields.py       Email, Password, PersonName, LinkToken, LocalDateTime, Format, Goal, LeadSource... and the
                     email / phone / LinkedIn-link cleaning rules
     signin.py       LoginIn, PasswordChangeIn, PasswordResetRequestIn, PasswordResetIn, DeleteAccountIn
     signup.py       PersonalDetails, RegisterIn (sign-up page 1), SignupIn (by invitation), TokenIn (email confirmation)

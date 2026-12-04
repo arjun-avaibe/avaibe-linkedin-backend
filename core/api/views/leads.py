@@ -7,7 +7,7 @@ from rest_framework.response import Response
 from core.api.errors import NO_CONTENT, fail
 from core.api.params import int_param, parse
 from core.auth.permissions import allowed_account_ids, check_account
-from core.common.timeutil import as_utc, to_uae
+from core.common.timeutil import as_utc, to_local
 from core.models import Lead
 from core.schemas.leads import LeadIn
 from core.services import leads as lead_service
@@ -24,15 +24,15 @@ def _out(x: Lead) -> dict:
         "post_title": lead_service.post_title(p),
         "post_topic": p.topic if p else None,
         "post_format": p.format if p else None,
-        "post_date": to_uae(as_utc(p.published_at)).date().isoformat() if p else None,
+        "post_date": to_local(as_utc(p.published_at)).date().isoformat() if p else None,
         "company": x.company,
         "industry": x.industry,
-        "in_uae": x.in_uae,
+        "in_target_market": x.in_target_market,
         "role": x.role,
         "decision_maker": x.decision_maker,
         "service": x.service,
         "stage": x.stage,
-        "value_aed": float(x.value_aed) if x.value_aed is not None else None,
+        "value": float(x.value) if x.value is not None else None,
         "closed_on": x.closed_on.isoformat() if x.closed_on else None,
         "notes": x.notes,
         "how_heard": x.how_heard,

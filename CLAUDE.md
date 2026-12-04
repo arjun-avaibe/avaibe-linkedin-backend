@@ -16,6 +16,9 @@ Read this first, every time. The structure was set up deliberately; keep it that
 - External APIs only in `core/integrations/`. Environment variables only in `core/conf.py` (**tested**).
 - One place for each thing. Before writing a helper, search for an existing one; if two copies appear, merge them.
 - Development-only code lives in `dev_tools/`; `core` never imports it (**tested**).
+- No fixed market: a country, time zone, currency, industry or customer name is never written into the code. Read the
+  company's market profile (`core/services/market.py`); presets go in `core/constants/markets.py`; Claude prompts use
+  `context.fill()` placeholders (**tested**).
 
 ## Decisions that are not yours to change
 

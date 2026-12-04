@@ -193,7 +193,7 @@ def compare_posts(request):
     """Compare posts → Ask AI why (only on click)."""
     from statistics import median
 
-    from core.common.timeutil import slot_label, to_uae
+    from core.common.timeutil import slot_label, to_local
     from core.models import Post, Snapshot
 
     user = request.user
@@ -208,11 +208,11 @@ def compare_posts(request):
     data = []
     for p in posts:
         s = snaps.get(p.id)
-        local = to_uae(as_utc(p.published_at))
+        local = to_local(as_utc(p.published_at))
         data.append({
             "id": p.ref or f"Post {p.id}",
-            "posted_uae": local.strftime("%A %Y-%m-%d %H:%M") if p.time_known else local.strftime("%A %Y-%m-%d (time unknown)"),
-            "slot_uae": slot_label(local) if p.time_known else None,
+            "posted_local": local.strftime("%A %Y-%m-%d %H:%M") if p.time_known else local.strftime("%A %Y-%m-%d (time unknown)"),
+            "slot_local": slot_label(local) if p.time_known else None,
             "format": p.format,
             "topic": p.topic,
             "goal": p.goal,

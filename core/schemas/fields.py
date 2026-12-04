@@ -9,7 +9,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import validate_email
 from pydantic import AfterValidator, Field
 
-from core.common.timeutil import from_uae_local
+from core.common.timeutil import from_local
 from core.constants.accounts import COMPETITOR_SEGMENTS, SHOWN_KINDS
 from core.constants.ai import ANALYSE_PARTS
 from core.constants.leads import LEAD_SOURCES, LEAD_STAGES
@@ -69,7 +69,7 @@ def clean_linkedin_company_url(v: str | None) -> str | None:
     m = re.match(r"^(?:https?://)?(?:[a-z]{2,3}\.)?linkedin\.com/company/([A-Za-z0-9\-_%.]+)/?(?:[?#].*)?$", v, re.I)
     name = m.group(1) if m else (v if re.fullmatch(r"[A-Za-z0-9\-_%.]+", v) else None)
     if not name:
-        raise ValueError("Enter your company’s LinkedIn page, for example linkedin.com/company/avaibe")
+        raise ValueError("Enter your company’s LinkedIn page, for example linkedin.com/company/your-company")
     return f"https://www.linkedin.com/company/{name}/"
 
 
@@ -96,8 +96,8 @@ def _blank_to_none(v: str | None) -> str | None:
     return (v.strip() or None) if v is not None else None
 
 
-def _uae_time(v: datetime | None) -> datetime | None:
-    return from_uae_local(v) if v else None
+def _local_time(v: datetime | None) -> datetime | None:
+    return from_local(v) if v else None
 
 
 # ---- field types
@@ -108,9 +108,9 @@ LinkToken = Annotated[str, Field(min_length=10, max_length=200)]  # the token in
 # A suggestion or idea: "rule:<id>" (data-driven; page set-up and lead rules use ids like "page:tagline",
 # "lead:start"), "ai:<run>:<index>" (Claude idea), "trend:<run>:<index>" (brand trend)
 SuggestionKey = Annotated[str, Field(min_length=1, max_length=120, pattern=r"^(rule:[\w:.-]+|ai:\d+:\d+|trend:\d+:\d+)$")]
-# A time without a time-zone offset is read as UAE local time
-UaeDateTime = Annotated[datetime, AfterValidator(from_uae_local)]
-OptionalUaeDateTime = Annotated[datetime | None, AfterValidator(_uae_time)]
+# A time without a time-zone offset is read as local time (the company's time zone)
+LocalDateTime = Annotated[datetime, AfterValidator(from_local)]
+OptionalLocalDateTime = Annotated[datetime | None, AfterValidator(_local_time)]
 
 
 def optional_text(max_length: int):

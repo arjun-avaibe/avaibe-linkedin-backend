@@ -20,7 +20,7 @@ from core.services.imports import plan_excel
 @api_view(["GET"])
 def template(request):
     resp = HttpResponse(plan_excel.build_template(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    resp["Content-Disposition"] = "attachment; filename=avaibe_post_plan_template.xlsx"
+    resp["Content-Disposition"] = "attachment; filename=post_plan_template.xlsx"
     return resp
 
 

@@ -1,4 +1,8 @@
-"""Prompt building blocks shared by the AI features: brand, competitors, account history, the draft, timing.
+"""Prompt building blocks shared by the AI features: the company and its market, brand, competitors, account history,
+the draft, timing.
+
+Prompts name no company, country or industry: fill() puts in the signed-in company's own (its market profile and brand
+kit), so the same prompt works for every company.
 
 Post captions and team text are wrapped in <untrusted_*> tags so text inside them can't act as instructions.
 """
@@ -6,15 +10,51 @@ Post captions and team text are wrapped in <untrusted_*> tags so text inside the
 import json
 from datetime import timedelta
 
-from core.common.timeutil import now_utc, to_uae
+from core.common.timeutil import DAYS, local_zone, now_utc, to_local
 from core.models import Account
-from core.services import settings_store
+from core.services import market, settings_store
 from core.services.analytics import performance as a
 from core.services.analytics import reports
 
 
 def _round(v, nd=3):
     return round(v, nd) if isinstance(v, float) else v
+
+
+def market_words() -> dict[str, str]:
+    """The company and its market in words, for prompts. {offer} is the brand kit's summary or services, if given."""
+    p = market.profile()
+    brand = settings_store.get("brand")
+    industries = " and ".join(p["target_industry_labels"]).lower()
+    offer = brand.get("company_summary") or ", ".join(brand.get("services") or [])
+    weekend = [DAYS[d] for d in range(7) if d not in p["work_days"]]
+    return {
+        "company": p["company_name"] or "the company",
+        "place": p["target_label"],
+        "audience": f"{industries + ' ' if industries else ''}decision-makers in {p['target_label']}",
+        "zone": local_zone().key,
+        "weekend": " and ".join(weekend) or "none",
+        "offer": f" ({offer})" if offer else "",
+    }
+
+
+def fill(prompt: str) -> str:
+    """A prompt template with {company}, {place}, {audience}, {zone}, {weekend} and {offer} filled in. Other braces are
+    left alone, so prompts may still show JSON."""
+    for key, value in market_words().items():
+        prompt = prompt.replace("{" + key + "}", value)
+    return prompt
+
+
+def search_location() -> dict:
+    """Where Claude's web search should look from: the first target country and city, in the company's time zone."""
+    p = market.profile()
+    loc = {"type": "approximate", "timezone": local_zone().key}
+    if p["target_countries"]:
+        loc["country"] = p["target_countries"][0]
+    if p["target_cities"]:
+        loc["city"] = p["target_cities"][0].title()
+    return loc
 
 def post_context(account: Account) -> str:
     """Brand, competitors (as the team recorded them) and this account's own results: shared by Analyse and the chat."""
@@ -55,7 +95,7 @@ def post_context(account: Account) -> str:
     return "\n\n".join(parts)
 
 GOAL_TEXT = {
-    "brand": "Brand awareness: get AVAIBE known to relevant UAE audiences",
+    "brand": "Brand awareness: get the company known to the right people in its target market",
     "sales": "Sales: bring in enquiries (comments, DMs, demo requests) and move people towards a deal",
     "engagement": "Engagement: start conversations and grow the community",
 }
@@ -93,14 +133,14 @@ def timing_block(account: Account, scheduled_at) -> str:
         need = a.min_slot_posts()
         bt = timing.backtest_verdict(posts)
         if scheduled_at:
-            local = to_uae(as_utc(scheduled_at))
+            local = to_local(as_utc(scheduled_at))
             days = [timing.recommend(m, local.date(), need)]
             chosen = {"date": local.date().isoformat(), "weekday": local.strftime("%A"), "time": local.strftime("%H:%M"), "slot": slot_label(local)}
         else:
-            today = to_uae(now_utc()).date()
+            today = to_local(now_utc()).date()
             days = [timing.recommend(m, today + timedelta(days=i), need) for i in range(1, 8)]
             chosen = None
-        data = {"ready": True, "posts_used": n, "proven_on_newer_posts": bt, "chosen_time_uae": chosen, "days": days,
+        data = {"ready": True, "posts_used": n, "proven_on_newer_posts": bt, "chosen_time_local": chosen, "days": days,
                 "note": "lift = expected impressions vs a normal post (1.2 = 20% more); 'clear' = best slot is clearly ahead and backed by posts"}
     return "<timing>\n" + json.dumps(data, ensure_ascii=False, default=str) + "\n</timing>"
 

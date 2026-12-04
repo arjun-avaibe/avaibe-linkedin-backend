@@ -4,7 +4,7 @@
 from pydantic import BaseModel, Field, field_validator
 
 from core.common.text import normalise_hashtags
-from core.schemas.fields import Dimension, Format, OptionalUaeDateTime, UaeDateTime, optional_text
+from core.schemas.fields import Dimension, Format, LocalDateTime, OptionalLocalDateTime, optional_text
 
 
 class PostIn(BaseModel):
@@ -12,7 +12,7 @@ class PostIn(BaseModel):
     post_url: optional_text(500) = None
     linkedin_post_id: optional_text(100) = None
     author: optional_text(200) = None
-    published_at: UaeDateTime
+    published_at: LocalDateTime
     # None = keep what is stored (a new post: True). False = only the date is known.
     time_known: bool | None = None
     format: Format
@@ -36,7 +36,7 @@ class PostIn(BaseModel):
 
 
 class SnapshotIn(BaseModel):
-    captured_at: OptionalUaeDateTime = None  # now when omitted
+    captured_at: OptionalLocalDateTime = None  # now when omitted
     impressions: int | None = Field(default=None, ge=0)
     members_reached: int | None = Field(default=None, ge=0)
     clicks: int | None = Field(default=None, ge=0)
@@ -61,5 +61,5 @@ class AudienceRowIn(BaseModel):
         return v.strip()
 
 class PostAudienceIn(BaseModel):
-    captured_at: OptionalUaeDateTime = None  # now when omitted
+    captured_at: OptionalLocalDateTime = None  # now when omitted
     rows: list[AudienceRowIn]

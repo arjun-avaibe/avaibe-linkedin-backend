@@ -5,10 +5,10 @@ from rest_framework.response import Response
 from core.api.errors import fail
 from core.auth.permissions import require_superadmin
 from core.conf import ANTHROPIC_API_KEY, CLAUDE_MODEL
-from core.services import settings_store
+from core.services import market, settings_store
 from core.services.ai import usage as ai_usage
 
-EDITABLE_SECTIONS = {"segments", "performance", "brand"}
+EDITABLE_SECTIONS = {"segments", "performance", "brand", "market"}
 
 
 def _section(section: str) -> str:
@@ -25,7 +25,14 @@ def _company_id(request) -> int:
 @api_view(["GET"])
 def get_settings(request):
     company_id = _company_id(request)
-    return Response({"company_id": company_id, "current": settings_store.all_settings(company_id), "defaults": settings_store.DEFAULTS})
+    return Response(
+        {
+            "company_id": company_id,
+            "current": settings_store.all_settings(company_id),
+            "defaults": settings_store.DEFAULTS,
+            "market": market.profile(company_id),
+        }
+    )
 
 
 @api_view(["PUT"])

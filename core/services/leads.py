@@ -2,7 +2,7 @@
 Business facts only (company, role, source, service, value): no personal names or contact details."""
 
 from core.common.text import first_line
-from core.common.timeutil import as_utc, now_utc, to_uae
+from core.common.timeutil import as_utc, now_utc, to_local
 from core.constants.leads import FOUNDER_SOURCES
 from core.models import Lead, Post
 
@@ -12,12 +12,12 @@ class LeadError(ValueError):
 
 
 def is_qualified(x: Lead) -> bool | None:
-    """The team's override if set; otherwise UAE-based AND decision-maker (unknown if either is unknown)."""
+    """The team's override if set; otherwise in the target market AND decision-maker (unknown if either is unknown)."""
     if x.qualified is not None:
         return x.qualified
-    if x.in_uae is False or x.decision_maker is False:
+    if x.in_target_market is False or x.decision_maker is False:
         return False
-    if x.in_uae and x.decision_maker:
+    if x.in_target_market and x.decision_maker:
         return True
     return None
 
@@ -40,7 +40,7 @@ def apply(x: Lead, data: dict, allowed_account_ids: list[int]) -> Lead:
         x.replied_at = as_utc(x.replied_at)  # times without a zone are taken as UTC
     # Closing date follows the stage: set when won/lost (today if not given), cleared when reopened
     if x.stage in ("won", "lost"):
-        x.closed_on = x.closed_on or to_uae(now_utc()).date()
+        x.closed_on = x.closed_on or to_local(now_utc()).date()
     else:
         x.closed_on = None
     return x

@@ -3,7 +3,7 @@
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from core.schemas.fields import URL_PATTERN, CarouselTheme, Goal, OptionalUaeDateTime, PlannedFormat, PollDuration, optional_text
+from core.schemas.fields import URL_PATTERN, CarouselTheme, Goal, OptionalLocalDateTime, PlannedFormat, PollDuration, optional_text
 
 
 class CarouselSlide(BaseModel):
@@ -59,7 +59,7 @@ class PlannedPostIn(BaseModel):
     details: PlannedDetails = Field(default_factory=PlannedDetails)
     caption: str = Field(min_length=1, max_length=3000)  # LinkedIn's post text limit
     image_alt: optional_text(300) = None
-    scheduled_at: OptionalUaeDateTime = None  # None = no date planned yet
+    scheduled_at: OptionalLocalDateTime = None  # None = no date planned yet
     # Required: what the post aims for (Brand awareness, Leads, Sales or Engagement)
     goal: Goal
     topic: optional_text(200) = None

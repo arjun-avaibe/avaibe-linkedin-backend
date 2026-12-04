@@ -19,7 +19,7 @@ def _posts(request):
     """Every analytics endpoint goes through here: checks the person may see this account, then loads its posts."""
     account_id = int_param(request, "account_id", required=True)
     check_account(request.user, account_id)
-    # Optional time range (the Data page's "Time range"): the last N days, or custom dates from/to (UAE dates, inclusive)
+    # Optional time range (the Data page's "Time range"): the last N days, or custom dates from/to (local dates, inclusive)
     days = int_param(request, "days")
     if days is not None and not 1 <= days <= 3650:
         fail(422, "Days must be between 1 and 3650")

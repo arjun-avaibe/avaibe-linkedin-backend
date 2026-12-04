@@ -6,7 +6,7 @@ from html import escape
 
 from django.core.mail import EmailMultiAlternatives
 
-from core.common.timeutil import now_utc, to_uae
+from core.common.timeutil import local_zone, now_utc, to_local
 from core.conf import email_configured
 from core.models import Invitation
 
@@ -34,8 +34,9 @@ def _html(heading: str, intro: str, button: str, link: str, note: str) -> str:
 </body></html>"""
 
 
-def _uae(dt) -> str:
-    return to_uae(dt).strftime("%d %B %Y, %H:%M") + " (UAE time)"
+def _when(dt) -> str:
+    """In the company's time zone when the email is sent from a signed-in request, otherwise UTC; the zone is named."""
+    return f"{to_local(dt):%d %B %Y, %H:%M} ({local_zone().key})"
 
 
 def _content(inv: Invitation, link: str, inviter: str) -> tuple[str, str, str]:
@@ -43,7 +44,7 @@ def _content(inv: Invitation, link: str, inviter: str) -> tuple[str, str, str]:
     where = inv.company.name
     subject = f"Invitation to join {where}"
     intro = f"{inviter} has invited you to join {where} on {PRODUCT} as an admin."
-    note = f"This link can be used once and expires on {_uae(inv.expires_at)}. If you were not expecting this invitation, you can ignore this email."
+    note = f"This link can be used once and expires on {_when(inv.expires_at)}. If you were not expecting this invitation, you can ignore this email."
     text = f"{intro}\n\nAccept the invitation and set up your account:\n{link}\n\n{note}\n"
     return subject, text, _html(subject, intro, "Accept invitation", link, note)
 
@@ -79,7 +80,7 @@ def send_password_reset(email: str, link: str, expires_at) -> bool:
     subject = "Reset your password"
     intro = f"A password reset was requested for your {PRODUCT} account ({email})."
     note = (
-        f"This link can be used once and expires on {_uae(expires_at)}. If you did not request a password reset, "
+        f"This link can be used once and expires on {_when(expires_at)}. If you did not request a password reset, "
         "you can ignore this email; your password will not change."
     )
     text = f"{intro}\n\nChoose a new password:\n{link}\n\n{note}\n"
@@ -92,7 +93,7 @@ def send_signup_confirmation(email: str, first_name: str, link: str, expires_at)
         return False
     subject = f"Confirm your email for {PRODUCT}"
     intro = f"Hello {first_name}, thank you for creating your {PRODUCT} account. Confirm your email address to finish setting it up."
-    note = f"This link can be used once and expires on {_uae(expires_at)}. If you did not create this account, you can ignore this email."
+    note = f"This link can be used once and expires on {_when(expires_at)}. If you did not create this account, you can ignore this email."
     text = f"{intro}\n\nConfirm your email:\n{link}\n\n{note}\n"
     return _send(email, subject, text, _html(subject, intro, "Confirm email", link, note), "Sign-up confirmation")
 

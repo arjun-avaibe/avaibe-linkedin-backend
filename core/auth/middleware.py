@@ -1,18 +1,18 @@
 """Per-request state that must never carry over to the next request served by the same thread."""
 
-from core.services import settings_store
+from core.services import market
 
 
 class SettingsCompanyMiddleware:
-    """Clears the company whose settings apply (core.services.settings_store) before and after each request.
+    """Clears the company whose settings and local time apply (core.services.market) before and after each request.
     Authentication sets it from the signed-in person; check_account narrows it to the account's company."""
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
-        settings_store.use_company(None)
+        market.use_company(None)
         try:
             return self.get_response(request)
         finally:
-            settings_store.use_company(None)
+            market.use_company(None)

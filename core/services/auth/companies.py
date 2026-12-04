@@ -3,9 +3,11 @@ views check that). Pausing a company is platform upkeep, done by staff in the da
 
 from django.db import transaction
 from django.utils.text import slugify
+from pydantic import ValidationError
 
 from core.constants.accounts import SHOWN_KINDS
 from core.models import Account, Company, User
+from core.services import settings_store
 from core.services.auth import AuthError
 from core.services.auth.audit import stamp
 
@@ -30,8 +32,10 @@ def create(data: dict, actor_id: int | None) -> Company:
 def create_for(user: User, data: dict) -> Company:
     """A person without a company adds theirs (sign-up page 2, or "Add company" in the app): they become its super
     admin. One company per person. data["linkedin_url"], when given, becomes the company's first tracked LinkedIn
-    page (and the page the app opens on)."""
+    page (and the page the app opens on). data["target_countries"] / ["target_industries"], when given, start the
+    company's market profile; both are optional and can be set later in Settings -> Market."""
     linkedin_url = data.pop("linkedin_url", None)
+    market = {k: v for k in ("target_countries", "target_industries") if (v := data.pop(k, None))}
     with transaction.atomic():
         user = User.objects.select_for_update().get(id=user.id)
         if user.company_id:
@@ -43,6 +47,11 @@ def create_for(user: User, data: dict) -> Company:
         stamp(user, user.id)
         user.save(update_fields=["company", "updated_by", "updated_at"])
         c.super_admin_id = user.id
+        if market:
+            try:
+                settings_store.save("market", market, c.id, user.id)
+            except ValidationError as e:
+                raise AuthError("bad_market", e.errors()[0].get("msg", "Invalid value").removeprefix("Value error, "), status=400) from e
     return c
 
 

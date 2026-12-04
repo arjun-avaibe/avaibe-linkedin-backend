@@ -134,7 +134,7 @@ CSRF_COOKIE_SECURE = COOKIE_SECURE
 CSRF_COOKIE_SAMESITE = "Lax"
 
 LANGUAGE_CODE = "en-us"
-TIME_ZONE = "UTC"  # everything is stored in UTC; UAE time is applied when displaying/analysing
+TIME_ZONE = "UTC"  # everything is stored in UTC; the company's own time zone is applied when displaying/analysing
 USE_I18N = True
 USE_TZ = True
 

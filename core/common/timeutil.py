@@ -1,25 +1,28 @@
-"""Time-zone helpers. Everything is stored in UTC; UAE time is the reporting
-time zone and India time is kept as a secondary reference."""
+"""Time-zone helpers. Everything is stored in UTC; "local" means the company's reporting time zone and posting hours
+(its market profile, core/services/market.py), set for each request by market.use_company(). Outside a request
+(tests, commands) local time is UTC with posting hours 8 AM to 8 PM."""
 
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-UAE = ZoneInfo("Asia/Dubai")
-IST = ZoneInfo("Asia/Kolkata")
-
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
-# (start hour, end hour, label) in UAE time, as defined in the assignment brief
-SLOTS = [
-    (8, 10, "8-10 AM"),
-    (10, 12, "10 AM-12 PM"),
-    (12, 14, "12-2 PM"),
-    (14, 16, "2-4 PM"),
-    (16, 18, "4-6 PM"),
-    (18, 20, "6-8 PM"),
-]
-OUTSIDE_SLOT = "Outside 8 AM-8 PM"
-SLOT_LABELS = [s[2] for s in SLOTS] + [OUTSIDE_SLOT]
+DEFAULT_HOURS = (8, 20)
+SLOT_HOURS = 2  # posting-time slots are two hours wide
+
+_zone: ContextVar[ZoneInfo] = ContextVar("local_zone", default=ZoneInfo("UTC"))
+_hours: ContextVar[tuple[int, int]] = ContextVar("posting_hours", default=DEFAULT_HOURS)
+
+
+def use_local(zone: str, start: int = DEFAULT_HOURS[0], end: int = DEFAULT_HOURS[1]) -> None:
+    """Set the local time zone and posting hours for the rest of this request."""
+    _zone.set(ZoneInfo(zone))
+    _hours.set((start, end))
+
+
+def local_zone() -> ZoneInfo:
+    return _zone.get()
 
 
 def as_utc(dt: datetime | None) -> datetime | None:
@@ -32,26 +35,53 @@ def as_utc(dt: datetime | None) -> datetime | None:
     return dt.astimezone(timezone.utc)
 
 
-def from_uae_local(dt: datetime) -> datetime:
-    """Interpret a naive datetime as UAE wall-clock time and convert to UTC."""
+def from_local(dt: datetime) -> datetime:
+    """Interpret a naive datetime as local wall-clock time and convert to UTC."""
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=UAE)
+        dt = dt.replace(tzinfo=local_zone())
     return dt.astimezone(timezone.utc)
 
 
-def to_uae(dt: datetime) -> datetime:
-    return as_utc(dt).astimezone(UAE)
+def to_local(dt: datetime) -> datetime:
+    return as_utc(dt).astimezone(local_zone())
 
 
-def to_ist(dt: datetime) -> datetime:
-    return as_utc(dt).astimezone(IST)
+def _hour(h: int) -> tuple[int, str]:
+    h %= 24
+    return (h % 12 or 12), ("AM" if h < 12 else "PM")
 
 
-def slot_label(uae_dt: datetime) -> str:
-    for start, end, label in SLOTS:
-        if start <= uae_dt.hour < end:
+def _span(start: int, end: int) -> str:
+    """"8-10 AM", "10 AM-12 PM", "6-8 PM": the meridiem once when both ends share it."""
+    (a, am), (b, bm) = _hour(start), _hour(end)
+    return f"{a}-{b} {bm}" if am == bm else f"{a} {am}-{b} {bm}"
+
+
+def slots() -> list[tuple[int, int, str]]:
+    """(start hour, end hour, label) for the posting hours, two hours each (the last may be shorter)."""
+    start, end = _hours.get()
+    return [(h, min(h + SLOT_HOURS, end), _span(h, min(h + SLOT_HOURS, end))) for h in range(start, end, SLOT_HOURS)]
+
+
+def outside_slot() -> str:
+    start, end = _hours.get()
+    return f"Outside {_span(start, end)}"
+
+
+def slot_labels() -> list[str]:
+    """Every slot label in order, the "Outside ..." one last."""
+    return [s[2] for s in slots()] + [outside_slot()]
+
+
+def work_slot_labels() -> list[str]:
+    return [s[2] for s in slots()]
+
+
+def slot_label(local_dt: datetime) -> str:
+    for start, end, label in slots():
+        if start <= local_dt.hour < end:
             return label
-    return OUTSIDE_SLOT
+    return outside_slot()
 
 
 def now_utc() -> datetime:

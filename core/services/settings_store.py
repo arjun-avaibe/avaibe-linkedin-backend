@@ -1,5 +1,6 @@
 """Editable Settings sections, kept per company: audience definitions ("segments"), performance rules
-("performance") and the brand kit ("brand"). Stored in company_settings and cached in memory for a short time.
+("performance"), the brand kit ("brand") and the market profile ("market": what the company saved; the
+resolved profile, with presets filled in, comes from core/services/market.py). Stored in company_settings and cached in memory for a short time.
 Defaults apply until a company changes a section.
 
 Which company: an explicit company_id, or else the company of the request being served. That is set from the
@@ -8,26 +9,31 @@ signed-in person's company, and narrowed to the account's company whenever an en
 
 The cache refreshes every CACHE_SECONDS so several server processes stay in step."""
 
+import re
 import time
 from contextvars import ContextVar
 from copy import deepcopy
-from typing import Any
+from typing import Any, Literal
+from zoneinfo import available_timezones
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from core.constants.markets import (
+    COUNTRIES,
+    CURRENCIES,
+    INDUSTRIES,
+    MAX_TARGET_CITIES,
+    MAX_TARGET_COUNTRIES,
+    MAX_TARGET_INDUSTRIES,
+    MAX_TOPICS,
+)
 from core.models import CompanySetting
 from core.services.auth.audit import stamp
 
 CACHE_SECONDS = 30
 DEFAULTS: dict[str, dict[str, Any]] = {
     "segments": {
-        # Location values containing these words count as UAE
-        "uae_country": ["united arab emirates", "uae"],
-        "uae_cities": [
-            "dubai", "abu dhabi", "sharjah", "ajman", "ras al khaimah", "fujairah", "umm al quwain", "al ain",
-        ],
-        # LinkedIn industry names containing these words count as education
-        "education_industry": ["education", "e-learning", "school"],
+        # Who counts as the target market (countries, cities, industries) is the market profile's job, not this one's
         # LinkedIn seniority levels that count as decision-makers
         "decision_seniority": ["owner", "partner", "cxo", "vp", "director"],
         # Fallback when only job titles are available
@@ -58,7 +64,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "target_segments": [],
         "differentiators": [],
         "proof_points": [],
-        "voice": "Professional, practical and UAE-aware. Plain English, specific examples, no hype or buzzwords.",
+        "voice": "Professional, practical and aware of the target market. Plain English, specific examples, no hype or buzzwords.",
         "avoid": [
             "Claims that can't be verified",
             "Naming clients or results without written permission",
@@ -66,6 +72,21 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         ],
         "competitors": [],
         "languages": ["English"],
+    },
+    "market": {
+        # Empty values mean "automatic": filled from the presets of the target countries (or the company's country)
+        "target_countries": [],  # ISO codes, e.g. ["AE"]
+        "target_industries": [],  # keys of core.constants.markets.INDUSTRIES; empty = every industry
+        "target_cities": [],
+        "holiday_countries": [],  # ISO codes whose public holidays the calendar also shows (where much of the audience is)
+        "time_zone": "",
+        "currency": "",
+        "work_days": [],  # 0 = Monday ... 6 = Sunday
+        "posting_start": None,  # hour, local time
+        "posting_end": None,
+        # The company's post topics, used to tag imported posts from their captions (core/services/topics.py):
+        # {"name", "keywords": [regular expressions], "industry", "rule": "" | "opening" | "fallback", "covers": [names]}
+        "topics": [],
     },
 }
 
@@ -82,9 +103,6 @@ def _clean(items: list[str]) -> list[str]:
 
 
 class SegmentsIn(BaseModel):
-    uae_country: list[str] = Field(max_length=100)
-    uae_cities: list[str] = Field(max_length=100)
-    education_industry: list[str] = Field(min_length=1, max_length=100)
     decision_seniority: list[str] = Field(max_length=100)
     decision_titles: list[str] = Field(max_length=100)
     tech_functions: list[str] = Field(default_factory=lambda: ["engineering", "information technology"], max_length=100)
@@ -99,10 +117,6 @@ class SegmentsIn(BaseModel):
 
     @model_validator(mode="after")
     def _non_empty(self):
-        if not self.uae_country and not self.uae_cities:
-            raise ValueError("Add at least one UAE country or city keyword")
-        if not self.education_industry:
-            raise ValueError("Add at least one education keyword")
         if not self.decision_seniority and not self.decision_titles:
             raise ValueError("Add at least one decision-maker seniority or job-title keyword")
         return self
@@ -158,7 +172,114 @@ class BrandIn(BaseModel):
         return v.strip()
 
 
-VALIDATORS = {"segments": SegmentsIn, "performance": PerformanceIn, "brand": BrandIn}
+class TopicIn(BaseModel):
+    """keywords: regular expressions matched in the lower-case caption. rule: "opening" wins whenever its keywords
+    appear in the opening lines; "fallback" is used only when no other topic matches. covers: other topics' names;
+    a caption matching three or more of them is an overview, tagged with this topic."""
+
+    name: str = Field(min_length=1, max_length=80)
+    keywords: list[str] = Field(min_length=1, max_length=40)
+    industry: str = Field(default="", max_length=80)
+    rule: Literal["", "opening", "fallback"] = ""
+    covers: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("name", "industry")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        return " ".join(v.split())
+
+    @field_validator("keywords")
+    @classmethod
+    def _patterns(cls, v: list[str]) -> list[str]:
+        out = _clean_lines(v, max_len=200)
+        if not out:
+            raise ValueError("Give each topic at least one keyword")
+        for k in out:
+            try:
+                re.compile(k)
+            except re.error as e:
+                raise ValueError(f"Keyword “{k}” is not valid: {e}") from e
+        return out
+
+
+class MarketIn(BaseModel):
+    target_countries: list[str] = Field(default_factory=list, max_length=MAX_TARGET_COUNTRIES)
+    target_industries: list[str] = Field(default_factory=list, max_length=MAX_TARGET_INDUSTRIES)
+    target_cities: list[str] = Field(default_factory=list, max_length=MAX_TARGET_CITIES)
+    holiday_countries: list[str] = Field(default_factory=list, max_length=MAX_TARGET_COUNTRIES)
+    time_zone: str = Field(default="", max_length=60)
+    currency: str = Field(default="", max_length=3)
+    work_days: list[int] = Field(default_factory=list, max_length=7)
+    posting_start: int | None = Field(default=None, ge=0, le=23)
+    posting_end: int | None = Field(default=None, ge=1, le=24)
+    topics: list[TopicIn] = Field(default_factory=list, max_length=MAX_TOPICS)
+
+    @field_validator("topics")
+    @classmethod
+    def _unique_topics(cls, v: list["TopicIn"]) -> list["TopicIn"]:
+        names = [t.name.lower() for t in v]
+        if len(set(names)) != len(names):
+            raise ValueError("Each topic needs a different name")
+        return v
+
+    @field_validator("target_countries", "holiday_countries")
+    @classmethod
+    def _countries(cls, v: list[str]) -> list[str]:
+        v = list(dict.fromkeys(s.strip().upper() for s in v if s.strip()))
+        bad = [c for c in v if c not in COUNTRIES]
+        if bad:
+            raise ValueError(f"Unknown country: {', '.join(bad)}")
+        return v
+
+    @field_validator("target_industries")
+    @classmethod
+    def _industries(cls, v: list[str]) -> list[str]:
+        v = list(dict.fromkeys(s.strip() for s in v if s.strip()))
+        bad = [i for i in v if i not in INDUSTRIES]
+        if bad:
+            raise ValueError(f"Unknown industry: {', '.join(bad)}")
+        return v
+
+    @field_validator("target_cities")
+    @classmethod
+    def _cities(cls, v: list[str]) -> list[str]:
+        if any(len(s) > 100 for s in v):
+            raise ValueError("Each city must be 100 characters or fewer")
+        return _clean(v)
+
+    @field_validator("time_zone")
+    @classmethod
+    def _zone(cls, v: str) -> str:
+        v = v.strip()
+        if v and v not in available_timezones():
+            raise ValueError(f"Unknown time zone: {v}")
+        return v
+
+    @field_validator("currency")
+    @classmethod
+    def _currency(cls, v: str) -> str:
+        v = v.strip().upper()
+        if v and v not in CURRENCIES:
+            raise ValueError(f"Unknown currency: {v}")
+        return v
+
+    @field_validator("work_days")
+    @classmethod
+    def _days(cls, v: list[int]) -> list[int]:
+        if any(d < 0 or d > 6 for d in v):
+            raise ValueError("Work days run from 0 (Monday) to 6 (Sunday)")
+        return sorted(set(v))
+
+    @model_validator(mode="after")
+    def _hours(self):
+        if (self.posting_start is None) != (self.posting_end is None):
+            raise ValueError("Set both the first and the last posting hour, or neither")
+        if self.posting_start is not None and self.posting_end <= self.posting_start:
+            raise ValueError("The last posting hour must be after the first")
+        return self
+
+
+VALIDATORS = {"segments": SegmentsIn, "performance": PerformanceIn, "brand": BrandIn, "market": MarketIn}
 
 
 # ------------------------------------------------------------------ which company
@@ -171,7 +292,7 @@ def use_company(company_id: int | None) -> None:
     _company.set(company_id)
 
 
-def _resolve(company_id: int | None) -> int | None:
+def resolve_company(company_id: int | None) -> int | None:
     """Explicit id, else the request's company. None means the defaults (never another company's settings)."""
     return company_id if company_id is not None else _company.get()
 
@@ -198,11 +319,11 @@ def _load(company_id: int | None, force: bool = False) -> dict[str, dict[str, An
 
 
 def get(section: str, company_id: int | None = None) -> dict[str, Any]:
-    return _load(_resolve(company_id))[section]
+    return _load(resolve_company(company_id))[section]
 
 
 def all_settings(company_id: int | None = None) -> dict[str, Any]:
-    return {k: deepcopy(v) for k, v in _load(_resolve(company_id)).items()}
+    return {k: deepcopy(v) for k, v in _load(resolve_company(company_id)).items()}
 
 
 def save(section: str, value: dict[str, Any], company_id: int, actor_id: int | None = None) -> dict[str, Any]:

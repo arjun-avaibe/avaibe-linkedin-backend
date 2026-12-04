@@ -3,7 +3,7 @@ result carries. Used by the analytics and AI services and by core/serializers.py
 
 from typing import Any
 
-from core.common.timeutil import as_utc, slot_label, to_ist, to_uae
+from core.common.timeutil import as_utc, slot_label, to_local
 from core.models import PageAudience, Post, Snapshot
 from core.services.analytics import segments
 
@@ -30,7 +30,7 @@ def click_rate(s: Snapshot) -> float | None:
 
 
 def post_summary(p: Post) -> dict[str, Any]:
-    uae = to_uae(p.published_at)
+    local = to_local(p.published_at)
     return {
         "id": p.id,
         "ref": p.ref,
@@ -39,10 +39,9 @@ def post_summary(p: Post) -> dict[str, Any]:
         "linkedin_post_id": p.linkedin_post_id,
         "author": p.author,
         "published_at": as_utc(p.published_at).isoformat(),
-        "published_at_uae": uae.strftime("%Y-%m-%d %H:%M"),
-        "published_at_ist": to_ist(p.published_at).strftime("%Y-%m-%d %H:%M"),
-        "day_uae": uae.strftime("%A"),
-        "slot_uae": slot_label(uae) if p.time_known else None,
+        "published_at_local": local.strftime("%Y-%m-%d %H:%M"),
+        "day_local": local.strftime("%A"),
+        "slot_local": slot_label(local) if p.time_known else None,
         "time_known": p.time_known,
         "targeted": p.targeted,
         "format": p.format,

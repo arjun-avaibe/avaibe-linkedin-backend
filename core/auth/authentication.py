@@ -14,7 +14,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import BasePermission
 
 from core.auth.cookies import ACCESS_COOKIE
-from core.services import settings_store
+from core.services import market
 from core.services.auth import AuthError, tokens
 
 
@@ -81,7 +81,7 @@ class AppAuthentication(BaseAuthentication):
         if user is None:
             return None  # 401: the app then tries /api/auth/refresh once
         enforce_csrf(request._request)
-        settings_store.use_company(user.company_id)
+        market.use_company(user.company_id)
         return (user, None)
 
     def authenticate_header(self, request):

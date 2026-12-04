@@ -16,7 +16,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied
 from core.auth.authentication import CurrentUser
 from core.constants.accounts import SHOWN_KINDS
 from core.models import Account, Company
-from core.services import settings_store
+from core.services import market
 
 SUPERADMIN_ONLY = "Only the company owner can do this"
 
@@ -58,7 +58,7 @@ def check_account(user: CurrentUser, account_id: int) -> None:
     if account_id not in allowed_account_ids(user):
         # 404 rather than 403, so people can't probe which accounts exist
         raise NotFound("Account not found")
-    settings_store.use_company(user.company_id)
+    market.use_company(user.company_id)
 
 
 def for_viewer(user: CurrentUser, message: str, superadmin_detail: str | None = None) -> str:

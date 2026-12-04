@@ -32,17 +32,17 @@ LINKEDIN_EXPORT_HEADINGS = (
 def template(request):
     example = {
         "post_url": "https://www.linkedin.com/feed/update/urn:li:activity:0000000000000000000/",
-        "published_at_uae": "2026-11-10 10:30",
+        "published_at_local": "2026-11-10 10:30",
         "format": "carousel",
         "topic": "ERP challenges",
         "industry": "Trading",
         "keywords": "erp;inventory",
         "cta": "Comment ERP for the checklist",
         "hashtags": "#erp #uae",
-        "author": "AVAIBE",
+        "author": "Your company",
         "caption": "",
         "checkpoint": "24h",
-        "captured_at_uae": "2026-11-11 10:30",
+        "captured_at_local": "2026-11-11 10:30",
     }
     buf = io.StringIO()
     w = csv.DictWriter(buf, fieldnames=TEMPLATE_COLUMNS)
@@ -97,7 +97,7 @@ def import_csv(request):
         text = raw.decode("cp1252")
     reader = csv.DictReader(io.StringIO(text))
     headers = set(reader.fieldnames or [])
-    if not {"published_at_uae", "format"} <= headers:
+    if not {"published_at_local", "format"} <= headers:
         # A LinkedIn export re-saved as CSV loses its sheet names: point to the original Excel file instead
         top = " ".join(text.splitlines()[:5])
         if any(m in top for m in LINKEDIN_EXPORT_HEADINGS):
@@ -107,7 +107,7 @@ def import_csv(request):
                 "under “LinkedIn page export” above instead: it has the sheets the app needs to tell posts, "
                 "followers and visitors apart.",
             )
-    missing = {"published_at_uae", "format"} - headers
+    missing = {"published_at_local", "format"} - headers
     if missing:
         fail(400, f"Missing required columns: {', '.join(sorted(missing))}")
 

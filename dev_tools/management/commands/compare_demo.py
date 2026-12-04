@@ -11,7 +11,7 @@ from datetime import timedelta
 
 from django.core.management.base import BaseCommand
 
-from core.common.timeutil import to_uae
+from core.common.timeutil import to_local
 from core.models import Account, PageAudience, PageDaily
 from core.serializers import page_audience_shares
 from core.services.analytics import performance as a
@@ -39,7 +39,7 @@ def profile(acc: Account) -> dict:
         out[f] = q(getattr(r.snap, f) for r in rows)
     out["engagement"] = st.median([r.value("engagement_rate") for r in rows if r.value("engagement_rate") is not None])
     out["formats"] = Counter(p.format for p in recent)
-    out["weekday"] = Counter(to_uae(p.published_at).strftime("%a") for p in recent)
+    out["weekday"] = Counter(to_local(p.published_at).strftime("%a") for p in recent)
     out["time_known"] = sum(1 for p in recent if p.time_known)
     for f in ("impressions", "unique_impressions", "clicks", "reactions", "comments", "page_views", "unique_visitors", "new_followers"):
         out["d_" + f] = q(getattr(d, f) for d in win)
@@ -47,7 +47,7 @@ def profile(acc: Account) -> dict:
         as_of = PageAudience.objects.filter(account=acc, audience=aud).order_by("-as_of").values_list("as_of", flat=True).first()
         rows_ = list(PageAudience.objects.filter(account=acc, audience=aud, as_of=as_of))
         out[aud + "_total"] = rows_[0].total if rows_ else None
-        out[aud + "_uae"] = page_audience_shares(rows_).get("uae_share") if rows_ else None
+        out[aud + "_target"] = page_audience_shares(rows_).get("target_share") if rows_ else None
         for dim in ("location", "seniority", "job_function", "industry"):
             top = sorted((r for r in rows_ if r.dimension == dim), key=lambda r: -(r.count or 0))[:3]
             out[f"{aud}_{dim}"] = ", ".join(f"{r.value} ({r.count / r.total:.0%})" for r in top if r.total)
@@ -85,8 +85,8 @@ class Command(BaseCommand):
             row(k.replace("_", " ").capitalize(), "d_" + k)
         lines.append("| *Audience* | | |")
         row("Followers", "followers_total")
-        row("UAE share of followers", "followers_uae", lambda v: f"{v:.1%}")
-        row("UAE share of visitors", "visitors_uae", lambda v: f"{v:.1%}")
+        row("Target-market share of followers", "followers_target", lambda v: f"{v:.1%}")
+        row("Target-market share of visitors", "visitors_target", lambda v: f"{v:.1%}")
         for dim in ("location", "seniority", "job_function", "industry"):
             row(f"Top follower {dim.replace('_', ' ')}", f"followers_{dim}")
         self.stdout.write("\n".join(lines))

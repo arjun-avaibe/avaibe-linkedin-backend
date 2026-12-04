@@ -7,9 +7,9 @@ from core.constants.posts import CHECKPOINT_HOURS, METRIC_FIELDS
 from core.models import Post, Snapshot
 from core.schemas.posts import PostIn, SnapshotIn
 
-POST_COLUMNS = ["post_url", "published_at_uae", "format", "topic", "industry", "keywords", "cta", "hashtags", "author", "caption"]
+POST_COLUMNS = ["post_url", "published_at_local", "format", "topic", "industry", "keywords", "cta", "hashtags", "author", "caption"]
 
-SNAPSHOT_COLUMNS = ["checkpoint", "captured_at_uae"] + METRIC_FIELDS
+SNAPSHOT_COLUMNS = ["checkpoint", "captured_at_local"] + METRIC_FIELDS
 
 TEMPLATE_COLUMNS = POST_COLUMNS + SNAPSHOT_COLUMNS
 
@@ -32,14 +32,14 @@ def _dt(v: str) -> datetime:
             return datetime.strptime(v, fmt)
         except ValueError:
             pass
-    raise ValueError(f"Unrecognised date '{v}'. Use YYYY-MM-DD HH:MM (UAE time).")
+    raise ValueError(f"Unrecognised date '{v}'. Use YYYY-MM-DD HH:MM, in your company's time zone.")
 
 def import_row(row: dict, account_id: int) -> tuple[str, bool]:
     """Returns ('created'|'updated', snapshot_saved). Raises ValueError/ValidationError/KeyError on bad rows."""
     post_in = PostIn(
         account_id=account_id,
         post_url=row.get("post_url") or None,
-        published_at=_dt(row["published_at_uae"]),
+        published_at=_dt(row["published_at_local"]),
         format=row["format"].strip().lower(),
         topic=row.get("topic"),
         industry=row.get("industry"),
@@ -69,7 +69,7 @@ def import_row(row: dict, account_id: int) -> tuple[str, bool]:
     if cp not in CHECKPOINT_HOURS:
         raise ValueError(f"checkpoint must be one of {list(CHECKPOINT_HOURS)}")
     snap_in = SnapshotIn(
-        captured_at=_dt(row["captured_at_uae"]) if row.get("captured_at_uae") else None,
+        captured_at=_dt(row["captured_at_local"]) if row.get("captured_at_local") else None,
         **{f: _int(row.get(f)) for f in METRIC_FIELDS},
     )
     data = snap_in.model_dump()

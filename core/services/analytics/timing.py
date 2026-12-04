@@ -7,7 +7,8 @@ if the strongest topics happened to go out on Mondays, Monday gets the credit. T
    timing shows up in the first hours and is blurred by day 7.
 2. Works out what each post was EXPECTED to get without timing: the page's level at the time (posts in the
    surrounding +-45 normal days, so growth and season are removed), plus its format and topic effects.
-3. Labels every date: weekday, UAE public holiday, Ramadan, India holiday, UAE summer, UAE school break.
+3. Labels every date from the company's calendar (calendar_data.for_market): weekday, public holiday in the target
+   market, Ramadan, holiday in another audience country, summer.
 4. Estimates day, time-slot and special-day effects on what is left ("lift" = actual / expected), all at
    once (so a slot isn't blamed for its weekday), each pulled towards "no effect" until it has enough posts
    (shrinkage: an effect counts as if PRIOR extra posts showed no effect). Ramadan gets its own slot
@@ -29,13 +30,13 @@ from typing import Any
 
 from core.common.timeutil import (
     DAYS,
-    OUTSIDE_SLOT,
-    SLOT_LABELS,
     now_utc,
     slot_label,
-    to_uae,
+    slot_labels,
+    to_local,
+    work_slot_labels,
 )
-from core.services import calendar_data
+from core.services import calendar_data, market
 from core.services.analytics import performance as a
 
 PRIOR = 6  # shrinkage strength, in "posts showing no effect"
@@ -47,35 +48,33 @@ Z = 1.64  # ~90% interval, shown as "likely between"
 Z_CLEAR = 2.33
 CLEAR_MIN_POSTS = 12
 MIN_POSTS = 20  # below this the model doesn't run
-WORK_SLOTS = [s for s in SLOT_LABELS if s != OUTSIDE_SLOT]
 TIMING_METRICS = {"impressions": "Impressions", "engagements": "Engagements", "clicks": "Clicks"}
 
 SPECIAL = {
-    "uae_holiday": "UAE public holidays",
+    "holiday": "Public holidays",
     "ramadan": "Ramadan",
-    "india_holiday": "India holidays",
-    "summer": "UAE summer (Jul–Aug)",
+    "other_holiday": "Holidays in other audience countries",
+    "summer": "Summer (Jul–Aug)",
 }
-# UAE school breaks are shown on the Calendar but not modelled: they overlap summer (the two effects can't be
-# told apart) and they only matter for education posts.
+# School breaks are shown on the Calendar but not modelled: they overlap summer (the two effects can't be told apart)
+# and they only matter for education posts.
 
 
 # ------------------------------------------------------------------ date labels
 
 
-@lru_cache(maxsize=1)
 def _items() -> tuple[tuple[date, date, str], ...]:
+    """The company's special days as (start, end, label); the same for every request of one market, so cached by it."""
+    p = market.profile()
+    return _items_for(tuple(p["target_countries"]), tuple(p["holiday_countries"]))
+
+
+@lru_cache(maxsize=32)
+def _items_for(targets: tuple[str, ...], extra: tuple[str, ...]) -> tuple[tuple[date, date, str], ...]:
+    del targets, extra  # the cache key: for_market() reads the same market from the request
     out = []
-    for i in calendar_data.all_items():
-        key = None
-        if i["kind"] == "uae_holiday":
-            key = "uae_holiday"
-        elif i["kind"] == "india_holiday":
-            key = "india_holiday"
-        elif i["kind"] == "period" and i["title"] == "Ramadan":
-            key = "ramadan"
-        elif i["kind"] == "period" and i["title"] == "UAE summer":
-            key = "summer"
+    for i in calendar_data.for_market():
+        key = i["kind"] if i["kind"] in ("holiday", "other_holiday") else i["tag"]
         if key:
             out.append((date.fromisoformat(i["start"]), date.fromisoformat(i["end"]), key))
     return tuple(out)
@@ -115,7 +114,7 @@ def observations(posts, checkpoint: str, metric: str) -> list[Obs]:
         v = r.value(metric)
         if v is None or v < 0:
             continue
-        u = r.uae
+        u = r.local
         out.append(
             Obs(
                 day=u.date(),
@@ -310,7 +309,7 @@ def recommend(m: Model, d: date, need: int) -> dict[str, Any]:
     """The best slot for one date, how the date compares with a normal day, and a slot worth testing."""
     wd = d.strftime("%A")
     labels = day_labels(d)
-    preds = {s: m.timing(wd, s, labels) for s in WORK_SLOTS}
+    preds = {s: m.timing(wd, s, labels) for s in work_slot_labels()}
     best = max(preds, key=lambda s: preds[s])
     others = sorted(v for s, v in preds.items() if s != best)
     gap = preds[best] - median(others) if others else 0.0
@@ -318,8 +317,8 @@ def recommend(m: Model, d: date, need: int) -> dict[str, Any]:
     # A slot only counts as "best" when it's clearly ahead and backed by posts
     clear = gap > Z_CLEAR * m.se(n_best) and n_best >= max(need, CLEAR_MIN_POSTS)
     date_eff = m.day.get(wd, 0.0) + sum(m.special.get(k, 0.0) for k in labels)
-    tested = [s for s in WORK_SLOTS if m.n_day_slot.get((wd, s), 0) >= need]
-    untested = [s for s in WORK_SLOTS if s not in tested]
+    tested = [s for s in work_slot_labels() if m.n_day_slot.get((wd, s), 0) >= need]
+    untested = [s for s in work_slot_labels() if s not in tested]
     # Worth testing: the untried slot with the highest optimistic estimate
     test_slot = max(untested, key=lambda s: preds[s] + Z * m.se(m.n_slot.get(s, 0)), default=None)
     return {
@@ -352,10 +351,10 @@ def build(posts, metric: str = "impressions") -> dict[str, Any]:
     need = a.min_slot_posts()
 
     days = [_effect(m, d, m.day.get(d, 0.0), m.n_day.get(d, 0)) for d in DAYS]
-    slots = [_effect(m, s, m.slot.get(s, 0.0), m.n_slot.get(s, 0)) for s in SLOT_LABELS]
+    slots = [_effect(m, s, m.slot.get(s, 0.0), m.n_slot.get(s, 0)) for s in slot_labels()]
     special = [_effect(m, k, m.special.get(k, 0.0), m.n_special.get(k, 0), SPECIAL[k]) for k in SPECIAL]
     ramadan_slots = [_effect(m, s, m.slot.get(s, 0.0) + m.ramadan_slot.get(s, 0.0), m.n_ramadan_slot.get(s, 0))
-                     for s in WORK_SLOTS if m.n_ramadan_slot.get(s, 0)]
+                     for s in work_slot_labels() if m.n_ramadan_slot.get(s, 0)]
     fmt_sizes = _count(obs, lambda o: [o.fmt])
     formats = sorted(
         ({"key": k, "posts": fmt_sizes.get(k, 0), "lift": round(math.exp(v), 2)} for k, v in m.fmt.items()),
@@ -377,7 +376,7 @@ def build(posts, metric: str = "impressions") -> dict[str, Any]:
         ok = [r["lift"] for r in rows if r[n_key] >= CLEAR_MIN_POSTS]
         return round(max(ok) / min(ok), 2) if len(ok) >= 2 else None
 
-    today = to_uae(now_utc()).date()
+    today = to_local(now_utc()).date()
     upcoming = [recommend(m, today + timedelta(days=i), need) for i in range(1, 15)]
     return {
         **head,

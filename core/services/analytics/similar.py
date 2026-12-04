@@ -15,6 +15,7 @@ import re
 from statistics import median
 
 from core.models import Post
+from core.services import market
 from core.services import topics as topic_rules
 from core.services.analytics import performance as a
 
@@ -24,15 +25,17 @@ STOP = set(
     than then them they their there what when where which who why how all any each other some such only own same very
     just also new post posts posting week weeks month months day days next first one two three use using used make
     get its it's per via let lets out off ask asks every here would could should may might must team teams page
-    avaibe linkedin learn com www http https idea ideas series run runs start like time times way ways
+    linkedin learn com www http https idea ideas series run runs start like time times way ways
     """.split()
 )
 
 
 def _tokens(text: str) -> set[str]:
+    # The company's own name is in most of its captions, so it says nothing about what a post is about
+    own = set(re.findall(r"[a-z0-9]+", market.profile()["company_name"].lower()))
     out = set()
     for w in re.findall(r"[a-z][a-z0-9+]{2,}", (text or "").lower()):
-        if w in STOP:
+        if w in STOP or w in own:
             continue
         if len(w) > 4 and w.endswith("s") and not w.endswith("ss"):
             w = w[:-1]  # schools -> school, debates -> debate

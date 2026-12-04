@@ -274,6 +274,6 @@ def context_block(query: str, account_id: int | None, limit: int = 5) -> str:
         section = f' section="{h["heading"]}"' if h["heading"] else ""
         parts.append(f'<passage source="{h["source_title"]}"{section}>\n{h["text"]}\n</passage>')
     return (
-        "AVAIBE's own knowledge base (written by the team; use these facts, don't invent others):\n"
+        "The company's own knowledge base (written by the team; use these facts, don't invent others):\n"
         "<untrusted_company_knowledge>\n" + "\n".join(parts) + "\n</untrusted_company_knowledge>"
     )

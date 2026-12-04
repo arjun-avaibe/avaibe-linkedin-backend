@@ -7,12 +7,13 @@ Rows with problems and posts already planned are skipped, never half-saved.
 
 import csv
 import io
+import re
 from datetime import date, datetime, time, timedelta
 
 from django.db import transaction
 from pydantic import ValidationError
 
-from core.common.timeutil import as_utc, from_uae_local, now_utc
+from core.common.timeutil import as_utc, from_local, now_utc
 from core.constants.posts import GOALS as GOAL_LABELS
 from core.models import PlannedPost
 from core.schemas.planner import PlannedPostIn
@@ -28,12 +29,12 @@ MAX_BYTES = 5 * 1024 * 1024
 
 # (key, heading in the template, required, what to put, example)
 COLUMNS = [
-    ("date", "Date (UAE)", "For scheduling", "The day to post, e.g. 2026-12-02. Leave Date and Time empty to keep it unscheduled.", "2026-12-02"),
-    ("time", "Time (UAE)", "For scheduling", "24-hour UAE time, e.g. 10:30. Needed whenever a date is given.", "10:30"),
+    ("date", "Date", "For scheduling", "The day to post, e.g. 2026-12-02. Leave Date and Time empty to keep it unscheduled.", "2026-12-02"),
+    ("time", "Time", "For scheduling", "24-hour time in your company's time zone (Settings > Market), e.g. 10:30. Needed whenever a date is given.", "10:30"),
     ("format", "Format", "Yes", "Pick from the list: Text, Image, Carousel, Video, Article or Poll.", "Text"),
     ("goal", "Goal", "Yes", "Pick from the list: Brand awareness, Sales or Engagement.", "Sales"),
     ("caption", "Post text", "Yes", "The full post as it should appear on LinkedIn (up to 3,000 characters). Hashtags go at the end of the text.", "Is your ERP doing the work, or are you?"),
-    ("topic", "Topic", "No", "What the post is about, e.g. ERP & CRM. Used in Data to compare topics.", "ERP & CRM"),
+    ("topic", "Topic", "No", "What the post is about, e.g. one of your topics in Settings > Market. Used in Data to compare topics.", "Finance operations"),
     ("industry", "Industry", "No", "The industry it speaks to, e.g. Education.", "Trading"),
     ("cta", "Call to action", "No", "What you ask readers to do, e.g. Comment ERP for the checklist.", "Comment ERP for the checklist"),
     ("article_title", "Article title", "Article only", "The article's headline.", ""),
@@ -47,6 +48,12 @@ COLUMNS = [
 KEYS = [c[0] for c in COLUMNS]
 
 HEADINGS = {c[1].lower(): c[0] for c in COLUMNS} | {c[0]: c[0] for c in COLUMNS}
+
+
+def _heading(h: object) -> str | None:
+    """The column a heading names. A note in brackets is ignored, so headings from older templates ("Date (Dubai time)") still work."""
+    text = str(h or "").strip().lower()
+    return HEADINGS.get(text) or HEADINGS.get(re.sub(r"\s*\(.*\)\s*$", "", text))
 
 FORMATS = {"text": "text", "image": "image", "carousel": "carousel", "video": "video", "article": "article", "poll": "poll", "newsletter": "article"}
 
@@ -62,10 +69,11 @@ LIST_COLUMNS = {
 }
 
 EXAMPLES = [
-    {"date": "2026-12-02", "time": "10:30", "format": "Text", "goal": "Sales", "caption": "VAT season again. Is your ERP doing the work, or are you?\n\nComment ERP and we'll send our year-end checklist.\n\n#ERP #UAE", "topic": "ERP & CRM", "industry": "Trading", "cta": "Comment ERP for the checklist"},
-    {"date": "2026-12-03", "time": "13:00", "format": "Poll", "goal": "Engagement", "caption": "Quick one for school leaders in the UAE 👇\n\n#EdTech #UAE", "topic": "Education & LMS", "industry": "Education", "poll_question": "What slows your LMS rollout most?", "poll_options": "Teacher training; Content; Parent apps; Budget", "poll_duration": "1 week"},
-    {"date": "", "time": "", "format": "Article", "goal": "Brand awareness", "caption": "Our take on AI in UAE SMEs: where it pays off first.", "topic": "AI for business", "article_title": "AI in UAE SMEs: where it pays off first", "article_link": "https://avaibe.com/blog/ai-smes"},
+    {"date": "2026-12-02", "time": "10:30", "format": "Text", "goal": "Sales", "caption": "Year-end is close. Is your team still closing the books in spreadsheets?\n\nComment CHECKLIST and we'll send our year-end checklist.\n\n#Finance #Operations", "topic": "Finance operations", "industry": "Retail", "cta": "Comment CHECKLIST for the checklist"},
+    {"date": "2026-12-03", "time": "13:00", "format": "Poll", "goal": "Engagement", "caption": "Quick one for operations leaders 👇\n\n#Operations", "topic": "Operations", "industry": "Logistics", "poll_question": "What slows a new system rollout most?", "poll_options": "Training; Data clean-up; Budget; Buy-in", "poll_duration": "1 week"},
+    {"date": "", "time": "", "format": "Article", "goal": "Brand awareness", "caption": "Our take on AI for small businesses: where it pays off first.", "topic": "AI for business", "article_title": "AI for small businesses: where it pays off first", "article_link": "https://example.com/blog/ai-small-business"},
 ]
+
 
 def _read_rows(upload) -> list[tuple[int, dict]]:
     """(row number as the user sees it, {key: value}) for every non-empty row."""
@@ -92,7 +100,7 @@ def _read_rows(upload) -> list[tuple[int, dict]]:
         raise PlanFileError("Upload the Excel template (.xlsx) or a .csv file with the same columns.")
     if not grid:
         raise PlanFileError("The file is empty.")
-    header = [HEADINGS.get(str(h or "").strip().lower()) for h in grid[0]]
+    header = [_heading(h) for h in grid[0]]
     missing = [c[1] for c in COLUMNS if c[2] == "Yes" and c[0] not in header]
     if missing:
         raise PlanFileError(f"Missing column{'s' if len(missing) > 1 else ''}: {', '.join(missing)}. Use the template without changing its headings.")
@@ -167,7 +175,7 @@ def _check(row: dict) -> tuple[dict | None, list[str]]:
         problems.append("Add a date for the time (or leave both empty)")
     if d and t:
         when = datetime.combine(d, t)
-        if as_utc(from_uae_local(when)) <= now_utc():
+        if as_utc(from_local(when)) <= now_utc():
             problems.append(f"{d:%d %b %Y} {t:%H:%M} is already in the past")
         body["scheduled_at"] = when.isoformat()
 

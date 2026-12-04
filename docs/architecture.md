@@ -47,8 +47,12 @@ core/
     knowledge.py            Knowledge base: sources, chunks, search
     linkedin_sync.py        Pulling a company page from LinkedIn's Community Management API (used by dev_tools now;
                             ready for when LinkedIn approves the API)
-    settings_store.py       Settings edited on the Settings page, per company
-    suggestion_decisions.py, topics.py
+    settings_store.py       Settings edited on the Settings page, per company (audience, performance, brand, market)
+    market.py               A company's market profile, resolved: target countries, industries and cities, time zone,
+                            currency, work days, posting hours. Saved values win; empty ones come from the presets
+    suggestion_decisions.py
+    topics.py               Tags imported posts with a topic, industry and CTA from the caption, using the company's
+                            own topics (market profile)
   schemas/<area>.py         What data is accepted (Pydantic): request bodies, and rows of imported files. One file per
                             view (signin, signup, companies, team, posts, planner...); fields.py has the shared field
                             types and cleaning rules. schemas/__init__.py lists which class is in which file
@@ -60,10 +64,11 @@ core/
     linkedin/community_api.py   Community Management API reader (real API or the mock)
     linkedin/standardized.py    LinkedIn's fixed codes (company size)
   models/<area>.py          Database models, one file per area; all re-exported from core/models/__init__.py
-  common/                   Small helpers with no app dependencies: timeutil.py (UTC storage, UAE/India display,
+  common/                   Small helpers with no app dependencies: timeutil.py (UTC storage, the company's local time,
                             posting slots), text.py, middleware.py (X-Request-ID and one log line per API call)
   constants/<topic>.py      Fixed values, each list once: post formats, goals, checkpoints, planned statuses, lead
                             sources and stages, page kinds (SHOWN_KINDS), roles, genders, password limit...
+                            markets.py: country and industry presets, the only place country or industry values belong
   conf.py                   App configuration read from the environment (API keys, LinkedIn/Microsoft settings)
   management/commands/      create_owner (first owner of an existing company), grant_staff (database screens)
   admin.py                  The database screens (/admin), staff only
@@ -187,7 +192,11 @@ Hiding something in the UI is not access control.
 
 - **Errors** keep one shape for the React app: `{"detail": "..."}` with the HTTP status. 422 for invalid input, 404
   for things the person may not see (never 403 for those, so nobody can probe which accounts exist).
-- **Time**: store UTC; show UAE time first and India time second (`core/common/timeutil.py`).
+- **Market**: nothing assumes a country, industry or customer. `market.profile()` resolves the company's market
+  (saved values, then presets); analytics, wording and Claude prompts (`ai/context.fill()`) read it. A test fails the build
+  on "UAE", "Asia/Dubai" or "AED" outside the presets and the UAE holiday calendar.
+- **Time**: store UTC; dates, "today" and posting slots use the company's time zone and posting hours (its market
+  profile), set per request by `market.use_company()` (`core/common/timeutil.py`). API fields say `_local`, never a country.
 - **Secrets** only in the environment or `.env` (never committed). New variables go in `.env.example` with a comment.
 - **Logging**: `log = logging.getLogger(__name__)`. Every line carries the request ID. Never log tokens, keys,
   emails or other personal data.

@@ -4,14 +4,14 @@ from datetime import date
 
 from django.test import TestCase
 
-from core.models import PageAudience, PageDaily, Post, Snapshot
+from core.models import Company, PageAudience, PageDaily, Post, Snapshot
 from core.services.imports import linkedin_export
 from core.tests.factories import EXPORTED, _post, _xlsx, content_file, make_account
 
 
 class ExportImportTests(TestCase):
     def setUp(self):
-        self.acc = make_account(name="AVAIBE", kind="company")
+        self.acc = make_account(company=Company.objects.get(slug="avaibe"), name="AVAIBE", kind="company")  # with its topics
 
     def _import(self, data: bytes, name="avaibe_content_1794812594179.xls"):
         return linkedin_export.import_file(self.acc, name, data, EXPORTED)

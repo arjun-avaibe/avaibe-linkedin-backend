@@ -21,7 +21,7 @@ class PageChecklist(BaseModel):
 
 
 class Competitor(BaseModel):
-    """Public, observed facts kept apart from AVAIBE's own interpretation."""
+    """Public, observed facts kept apart from the company's own interpretation."""
 
     model_config = ConfigDict(extra="forbid")
     id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")

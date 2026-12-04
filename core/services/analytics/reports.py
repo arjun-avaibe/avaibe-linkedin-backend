@@ -7,7 +7,7 @@ from datetime import timedelta
 from statistics import median
 from typing import Any
 
-from core.common.timeutil import DAYS, SLOT_LABELS, as_utc, now_utc, slot_label, to_uae
+from core.common.timeutil import DAYS, as_utc, now_utc, slot_label, slot_labels, to_local
 from core.constants.posts import CHECKPOINT_HOURS, FORMATS
 from core.models import Post
 from core.services import settings_store
@@ -31,11 +31,11 @@ from core.services.analytics.performance import (
 def _audience_stats(rows: list[Row]) -> dict[str, Any]:
     return {
         "posts_with_audience": sum(1 for r in rows if r.has_audience),
-        "median_uae_share": median_of([r.value("uae_share") for r in rows]),
-        "median_education_share": median_of([r.value("education_share") for r in rows]),
+        "median_target_share": median_of([r.value("target_share") for r in rows]),
+        "median_industry_share": median_of([r.value("industry_share") for r in rows]),
         "median_decision_maker_share": median_of([r.value("decision_maker_share") for r in rows]),
-        "median_uae_impressions": median_of([r.value("uae_impressions") for r in rows]),
-        "median_education_impressions": median_of([r.value("education_impressions") for r in rows]),
+        "median_target_impressions": median_of([r.value("target_impressions") for r in rows]),
+        "median_industry_impressions": median_of([r.value("industry_impressions") for r in rows]),
     }
 
 
@@ -114,14 +114,14 @@ def heatmap(posts: list[Post], checkpoint: str, metric: str, fmt: str | None) ->
     for r in rows:
         v = r.value(metric)
         if v is not None:
-            cells[(r.uae.strftime("%A"), slot_label(r.uae))].append(v)
+            cells[(r.local.strftime("%A"), slot_label(r.local))].append(v)
 
     need = min_slot_posts()
     # The typical post (median over every timed post), so each slot can be shown as "1.4× your typical post"
     all_vals = [v for vals in cells.values() for v in vals]
     out_cells = []
     for day in DAYS:
-        for slot in SLOT_LABELS:
+        for slot in slot_labels():
             vals = cells.get((day, slot), [])
             out_cells.append(
                 {
@@ -137,7 +137,7 @@ def heatmap(posts: list[Post], checkpoint: str, metric: str, fmt: str | None) ->
         "checkpoint": checkpoint,
         "format": fmt,
         "days": DAYS,
-        "slots": SLOT_LABELS,
+        "slots": slot_labels(),
         "min_posts_per_slot": need,
         "overall_median": median(all_vals) if all_vals else None,
         "posts_without_time": len(all_rows) - len(rows),
@@ -178,8 +178,8 @@ def groups(posts: list[Post], checkpoint: str, by: str) -> list[dict[str, Any]]:
         elif by == "hashtag_combo":
             keys = [" ".join(sorted(p.hashtags)) if p.hashtags else "(none)"]
         elif by == "weekday":
-            # Day of week works for date-only posts too (UAE date)
-            keys = [r.uae.strftime("%A")]
+            # Day of week works for date-only posts too (local date)
+            keys = [r.local.strftime("%A")]
         else:
             keys = [getattr(p, by) or "(not set)"]
         for k in keys:
@@ -203,7 +203,7 @@ def groups(posts: list[Post], checkpoint: str, by: str) -> list[dict[str, Any]]:
         out.sort(key=lambda x: DAYS.index(x["key"]))  # Monday first, so the week reads in order
         return out
     # Relevant reach first where audience data exists, then raw impressions
-    out.sort(key=lambda x: (x["median_uae_impressions"] or 0, x["median_impressions"] or 0), reverse=True)
+    out.sort(key=lambda x: (x["median_target_impressions"] or 0, x["median_impressions"] or 0), reverse=True)
     return out
 
 
@@ -248,18 +248,18 @@ def consistency(posts: list[Post], checkpoint: str) -> dict[str, Any]:
                 "median_impressions_trend": _trend(cur["median_impressions"], prev["median_impressions"]),
                 "engagement_rate_trend": _trend(cur["median_engagement_rate"], prev["median_engagement_rate"]),
                 "followers_trend": _trend(cur["followers_gained"], prev["followers_gained"]),
-                "uae_impressions_trend": _trend(cur["median_uae_impressions"], prev["median_uae_impressions"]),
+                "target_impressions_trend": _trend(cur["median_target_impressions"], prev["median_target_impressions"]),
             }
         )
 
-    # Posts per week (UAE weeks starting Monday), last 12 weeks, all posts regardless of snapshots
-    this_monday = to_uae(now).replace(hour=0, minute=0, second=0, microsecond=0)
+    # Posts per week (local weeks starting Monday), last 12 weeks, all posts regardless of snapshots
+    this_monday = to_local(now).replace(hour=0, minute=0, second=0, microsecond=0)
     this_monday -= timedelta(days=this_monday.weekday())
     weekly = []
     for i in range(11, -1, -1):
         start = this_monday - timedelta(weeks=i)
         end = start + timedelta(weeks=1)
-        n = sum(1 for p in posts if start <= to_uae(p.published_at) < end)
+        n = sum(1 for p in posts if start <= to_local(p.published_at) < end)
         weekly.append({"week_start": start.strftime("%Y-%m-%d"), "posts": n})
 
     # Is one format carrying the account? (share of impressions, last 90 days)
@@ -314,10 +314,10 @@ def due_snapshots(posts: list[Post]) -> list[dict[str, Any]]:
                         "format": p.format,
                         "checkpoint": cp,
                         "due_at": due.isoformat(),
-                        "due_at_uae": to_uae(due).strftime("%Y-%m-%d %H:%M"),
+                        "due_at_local": to_local(due).strftime("%Y-%m-%d %H:%M"),
                         "hours_late": round((now - due).total_seconds() / 3600, 1),
                         "closes_at": closes.isoformat(),
-                        "closes_at_uae": to_uae(closes).strftime("%Y-%m-%d %H:%M"),
+                        "closes_at_local": to_local(closes).strftime("%Y-%m-%d %H:%M"),
                     }
                 )
     out.sort(key=lambda d: d["due_at"])

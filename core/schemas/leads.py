@@ -17,12 +17,12 @@ class LeadIn(BaseModel):
     post_id: int | None = None
     company: str = Field(min_length=1, max_length=200)
     industry: str | None = Field(default=None, max_length=120)
-    in_uae: bool | None = None
+    in_target_market: bool | None = None
     role: str | None = Field(default=None, max_length=120)
     decision_maker: bool | None = None
     service: str | None = Field(default=None, max_length=120)
     stage: LeadStage = "new"
-    value_aed: Decimal | None = Field(default=None, ge=0, le=Decimal("999999999999"))
+    value: Decimal | None = Field(default=None, ge=0, le=Decimal("999999999999"))
     closed_on: date | None = None
     notes: str | None = Field(default=None, max_length=2000)
     how_heard: str | None = Field(default=None, max_length=300)
@@ -30,4 +30,4 @@ class LeadIn(BaseModel):
     utm_medium: str | None = Field(default=None, max_length=100)
     utm_campaign: str | None = Field(default=None, max_length=100)
     replied_at: datetime | None = None
-    qualified: bool | None = None  # None = use the default rule (UAE-based decision-maker)
+    qualified: bool | None = None  # None = use the default rule (a decision-maker in the target market)

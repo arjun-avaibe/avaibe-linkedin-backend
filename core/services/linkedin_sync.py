@@ -1,7 +1,7 @@
 """Pull a company page's data from LinkedIn's Community Management API into the app's tables.
 
 Works the same against the real API and the local mock (see core.integrations.linkedin.community_api.LinkedInAPI).
-Nothing in production calls it yet: it is ready for when LinkedIn approves the API for AVAIBE. Until then the data
+Nothing in production calls it yet: it is ready for when LinkedIn approves the API. Until then the data
 comes from LinkedIn's export files (core/services/imports/linkedin_export.py), and dev_tools uses it against the mock.
 
 What is stored, and why (LinkedIn's data storage rules):
@@ -26,7 +26,7 @@ from core.integrations.linkedin.community_api import (
 )
 from core.integrations.linkedin.standardized import STAFF_LABELS
 from core.models import Account, PageAudience, PageDaily, Post, Snapshot
-from core.services import topics
+from core.services import market, topics
 
 API_NOTE = "From LinkedIn API"
 
@@ -133,6 +133,7 @@ def sync_company(account: Account, api: LinkedInAPI, now: datetime | None = None
     res = SyncResult(account.name)
     if not org or not org.startswith("urn:li:organization:"):
         raise ValueError(f"{account.name} has no LinkedIn organization id (urn:li:organization:…)")
+    market.use_company(account.company_id)  # topics, segments and local time are the page's company's (run outside a request)
 
     # 1. Posts (newest first, 100 per call)
     items = api.all_pages("/rest/posts", f"q=author&author={enc(org)}&sortBy=CREATED")

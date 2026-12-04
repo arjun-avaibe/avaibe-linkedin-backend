@@ -11,7 +11,7 @@ from core.integrations import claude
 from core.models import Account, AIRun
 from core.services import knowledge
 from core.services.ai import research as web
-from core.services.ai.context import draft_block, post_context
+from core.services.ai.context import draft_block, fill, post_context
 from core.services.ai.post_assist import attachment_block
 
 POST_CHAT_DAILY_LIMIT = 80  # messages per account per rolling 24 hours
@@ -29,12 +29,12 @@ class ChatTurn(BaseModel):
         "Never invent facts, numbers, client names or results"
     )
 
-POST_CHAT_SYSTEM = """You are a LinkedIn writing partner for AVAIBE, a UAE software company (custom software, ERP, education technology),
-working with the marketing team on one post in a short back-and-forth.
+POST_CHAT_SYSTEM = """You are a LinkedIn writing partner for {company}{offer}, whose audience is {audience}.
+You work with the marketing team on one post in a short back-and-forth.
 
 How to work:
 - At the start (no messages yet), read the current draft and ask the 2-3 questions that would most improve it: usually the goal of the post,
-  the exact audience (e.g. school principals, CTOs, partners) and what readers should do next. Offer tap-able answer options.
+  the exact audience (a role or segment among {audience}) and what readers should do next. Offer tap-able answer options.
   If the draft is empty, ask what the post is about first.
 - After answers, either ask a short follow-up (only when something important is unclear) or write a complete version in draft_text.
 - When the team asks for changes, revise and return the full new version in draft_text.
@@ -102,7 +102,7 @@ def call_claude_chat(messages: list[dict]) -> tuple[ChatTurn, int, int]:
         resp = client.beta.messages.parse(
             model=CLAUDE_MODEL,
             max_tokens=16000,
-            system=POST_CHAT_SYSTEM,
+            system=fill(POST_CHAT_SYSTEM),
             messages=messages,
             output_format=ChatTurn,
             output_config={"effort": "medium"},

@@ -8,7 +8,7 @@ def first_line(text: str | None, limit: int) -> str | None:
 
 
 def normalise_hashtags(tags: list[str]) -> list[str]:
-    """One spelling per hashtag: "#UAE", "uae" and " #Uae " all become "#uae". Order kept, duplicates dropped."""
+    """One spelling per hashtag: "#Fintech", "fintech" and " #FinTech " all become "#fintech". Order kept, duplicates dropped."""
     out: list[str] = []
     for t in tags:
         t = t.strip().lstrip("#").strip().lower()

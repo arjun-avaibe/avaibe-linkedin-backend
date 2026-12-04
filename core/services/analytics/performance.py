@@ -3,7 +3,7 @@
 Principles (from docs/product-brief.md):
 - Compare posts at the SAME checkpoint (e.g. all at 24h), never mixed ages.
 - Use medians, not averages.
-- Classify against AVAIBE's own history, per format where there is enough data.
+- Classify against the page's own history, per format where there is enough data.
 - Never crown a time slot on fewer than min_slot_posts() posts.
 - All thresholds are editable on the Settings page (settings_store).
 """
@@ -18,7 +18,7 @@ from typing import Any
 
 from django.db.models import Prefetch
 
-from core.common.timeutil import as_utc, now_utc, to_uae
+from core.common.timeutil import as_utc, now_utc, to_local
 from core.constants.posts import CHECKPOINT_HOURS
 from core.models import Post, PostAudience, Snapshot
 from core.services import settings_store
@@ -93,11 +93,11 @@ def _times(share_key: str) -> Callable[[Snapshot, dict[str, float | None]], floa
 # Relevant-reach metrics: need the post's audience breakdown. Estimates are
 # impressions x audience share, and the share is a lower bound (LinkedIn lists top values only).
 AUDIENCE_METRICS: dict[str, Callable[[Snapshot, dict[str, float | None]], float | None]] = {
-    "uae_impressions": _times("uae_share"),
-    "education_impressions": _times("education_share"),
+    "target_impressions": _times("target_share"),
+    "industry_impressions": _times("industry_share"),
     "decision_maker_impressions": _times("decision_maker_share"),
-    "uae_share": lambda s, sh: sh["uae_share"],
-    "education_share": lambda s, sh: sh["education_share"],
+    "target_share": lambda s, sh: sh["target_share"],
+    "industry_share": lambda s, sh: sh["industry_share"],
     "decision_maker_share": lambda s, sh: sh["decision_maker_share"],
 }
 ALL_METRICS = set(METRICS) | set(AUDIENCE_METRICS)
@@ -110,8 +110,8 @@ class Row:
     published: datetime  # aware UTC
 
     @property
-    def uae(self) -> datetime:
-        return to_uae(self.published)
+    def local(self) -> datetime:
+        return to_local(self.published)
 
     @cached_property
     def shares(self) -> dict[str, float | None]:
@@ -147,14 +147,14 @@ def load_posts(account_id: int) -> list[Post]:
 
 
 def in_range(posts: list, days: int | None = None, start: date | None = None, end: date | None = None) -> list:
-    """Posts published in the last `days` days, and/or between the UAE dates start and end (inclusive)."""
+    """Posts published in the last `days` days, and/or between the local dates start and end (inclusive)."""
     if days is not None:
         since = now_utc() - timedelta(days=days)
         posts = [p for p in posts if p.published_at >= since]
     if start:
-        posts = [p for p in posts if to_uae(p.published_at).date() >= start]
+        posts = [p for p in posts if to_local(p.published_at).date() >= start]
     if end:
-        posts = [p for p in posts if to_uae(p.published_at).date() <= end]
+        posts = [p for p in posts if to_local(p.published_at).date() <= end]
     return posts
 
 

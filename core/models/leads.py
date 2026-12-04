@@ -20,12 +20,12 @@ class Lead(models.Model):
     via_account = models.ForeignKey(Account, on_delete=models.SET_NULL, null=True, blank=True, related_name="leads_via")
     company = models.CharField(max_length=200)
     industry = models.CharField(max_length=120, null=True, blank=True)
-    in_uae = models.BooleanField(null=True, blank=True)
+    in_target_market = models.BooleanField(null=True, blank=True)
     role = models.CharField(max_length=120, null=True, blank=True)  # e.g. "Principal", "CTO" (no names)
     decision_maker = models.BooleanField(null=True, blank=True)
     service = models.CharField(max_length=120, null=True, blank=True)
     stage = models.CharField(max_length=20, choices=list(LEAD_STAGES.items()), default="new", db_index=True)
-    value_aed = models.DecimalField(max_digits=12, decimal_places=0, null=True, blank=True)
+    value = models.DecimalField(max_digits=12, decimal_places=0, null=True, blank=True)  # in the company's currency (market profile)
     closed_on = models.DateField(null=True, blank=True)  # set when won or lost
     notes = models.TextField(null=True, blank=True)
     # Attribution: what they say ("Saw a founder's post on LMS") and the tracked link, when it came via the website
@@ -35,7 +35,7 @@ class Lead(models.Model):
     utm_campaign = models.CharField(max_length=100, null=True, blank=True)
     # When the team first replied (slow replies lose leads)
     replied_at = models.DateTimeField(null=True, blank=True)
-    # Qualified = UAE-based decision-maker by default; set it to override
+    # Qualified = a decision-maker in the target market by default; set it to override
     qualified = models.BooleanField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

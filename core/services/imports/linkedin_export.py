@@ -6,7 +6,7 @@ LinkedIn's company-page Analytics lets an admin export three files:
 - Visitors:  sheet "Visitor metrics" (page views per day) plus demographics
 
 What the files do NOT contain, and how that is handled:
-- A post's time of day: only the date. Posts are stored as time_known=False, at midday UAE on that
+- A post's time of day: only the date. Posts are stored as time_known=False, at local midday on that
   date, and kept out of the hour-by-hour heatmap.
 - Snapshots at fixed ages: each post has one total "as of the export". It is stored as the latest
   checkpoint the post had reached on the export date (7d if 7+ days old), with a note saying so.
@@ -25,10 +25,10 @@ from typing import Any
 
 from django.db import transaction
 
-from core.common.timeutil import from_uae_local
+from core.common.timeutil import from_local
 from core.constants.posts import PAGE_DAILY_FIELDS
 from core.models import Account, PageAudience, PageDaily, Post, Snapshot
-from core.services import topics
+from core.services import market, topics
 
 EXPORT_NOTE = "From LinkedIn export"
 
@@ -191,7 +191,7 @@ def _upsert_daily(account: Account, by_day: dict[date, dict[str, int | None]]) -
 def _import_posts(account: Account, rows: Iterable[dict[str, Any]], exported_on: date) -> dict[str, Any]:
     created = updated = unchanged = snapshots = kept_manual = too_new = 0
     errors: list[str] = []
-    captured_at = from_uae_local(datetime.combine(exported_on, time(12, 0)))
+    captured_at = from_local(datetime.combine(exported_on, time(12, 0)))
     for i, r in enumerate(rows, start=1):
         link = str(r.get("Post link") or "").strip()
         if not link:
@@ -229,8 +229,8 @@ def _import_posts(account: Account, rows: Iterable[dict[str, Any]], exported_on:
                 post_url=link,
                 linkedin_post_id=urn.group(1) if urn else None,
                 author=str(r.get("Posted by") or "").strip() or None,
-                # Midday UAE on the posting date: the export has no time, so time_known=False
-                published_at=from_uae_local(datetime.combine(posted, time(12, 0))),
+                # Local midday on the posting date: the export has no time, so time_known=False
+                published_at=from_local(datetime.combine(posted, time(12, 0))),
                 time_known=False,
                 format=fmt,
                 topic=s["topic"],
@@ -334,6 +334,7 @@ def _import_demographics(account: Account, sheets: dict[str, list[list[Any]]], a
 
 def import_file(account: Account, filename: str, data: bytes, exported_on: date | None) -> dict[str, Any]:
     """Import one exported file. Everything in the file is saved together, or nothing is."""
+    market.use_company(account.company_id)  # topics and local dates are the page's company's, also outside a request
     sheets = read_workbook(data)
     kind = detect_kind(sheets)
     as_of = exported_on or export_date_from_filename(filename) or date.today()

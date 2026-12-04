@@ -10,7 +10,7 @@ from rest_framework.response import Response
 from core.api.errors import NO_CONTENT, fail
 from core.api.params import int_param, parse
 from core.auth.permissions import allowed_account_ids, check_account
-from core.common.timeutil import as_utc, slot_label, to_uae
+from core.common.timeutil import as_utc, slot_label, to_local
 from core.conf import UPLOAD_DIR
 from core.models import PlannedPost
 from core.schemas.planner import MarkPostedIn, PlannedPostIn
@@ -38,9 +38,9 @@ def _out(p: PlannedPost) -> dict[str, Any]:
         "has_image": bool(p.image_file),
         "image_alt": p.image_alt,
         "scheduled_at": sched.isoformat() if sched else None,
-        "scheduled_at_uae": to_uae(sched).strftime("%Y-%m-%d %H:%M") if sched else None,
-        "scheduled_day_uae": to_uae(sched).strftime("%A") if sched else None,
-        "scheduled_slot_uae": slot_label(to_uae(sched)) if sched else None,
+        "scheduled_at_local": to_local(sched).strftime("%Y-%m-%d %H:%M") if sched else None,
+        "scheduled_day_local": to_local(sched).strftime("%A") if sched else None,
+        "scheduled_slot_local": slot_label(to_local(sched)) if sched else None,
         "status": p.status,
         "goal": p.goal,
         "topic": p.topic,

@@ -9,10 +9,11 @@ from statistics import median
 from typing import Any
 
 from core.common.text import first_line
-from core.common.timeutil import as_utc, slot_label, to_uae
+from core.common.timeutil import as_utc, slot_label, to_local
+from core.constants.markets import COUNTRIES
 from core.constants.posts import CHECKPOINT_HOURS
 from core.models import Account, PlannedPost
-from core.services import calendar_data
+from core.services import calendar_data, market
 from core.services.analytics import performance as a
 from core.services.analytics import timing
 
@@ -35,7 +36,7 @@ def posts_for(acc: Account, start: date, end: date) -> list[dict[str, Any]]:
             by_cp[s.checkpoint].append(s.impressions)
     out = []
     for p in posts:
-        local = to_uae(as_utc(p.published_at))
+        local = to_local(as_utc(p.published_at))
         if not start <= local.date() <= end:
             continue
         s = _latest(p.snapshots)
@@ -81,7 +82,7 @@ def planned_for(account_id: int, start: date, end: date) -> list[dict[str, Any]]
     """Planned posts with a date in the range, not yet posted."""
     out = []
     for p in PlannedPost.objects.filter(account_id=account_id, scheduled_at__isnull=False).exclude(status="published"):
-        local = to_uae(as_utc(p.scheduled_at))
+        local = to_local(as_utc(p.scheduled_at))
         if start <= local.date() <= end:
             out.append({
                 "id": p.id,
@@ -108,4 +109,12 @@ def month(account: Account, start: date, end: date) -> dict[str, Any]:
         "items": calendar_data.items_between(start, end),
         "timing": timing_advice(a.load_posts(account.id), start, end),
         "dates_cover": [first, last],
+        # Target or "also show" countries the holiday list doesn't cover yet, by name: the page says so
+        "holidays_missing": holidays_missing(),
     }
+
+
+def holidays_missing() -> list[str]:
+    p = market.profile()
+    wanted = dict.fromkeys(p["target_countries"] + p["holiday_countries"])
+    return [COUNTRIES[c]["name"] if c in COUNTRIES else c for c in wanted if c not in calendar_data.COUNTRIES_WITH_HOLIDAYS]

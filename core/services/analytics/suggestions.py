@@ -11,8 +11,9 @@ Effects are stated as directions with evidence, never as promised numbers.
 from statistics import median
 from typing import Any
 
-from core.common.timeutil import now_utc, slot_label
+from core.common.timeutil import local_zone, now_utc, slot_label
 from core.models import Post
+from core.services import market
 from core.services.analytics import performance as a
 from core.services.analytics import reports
 
@@ -83,8 +84,13 @@ def build(posts: list[Post]) -> dict[str, Any]:
     rows = a.build_rows(posts, cp)
     ov = reports.overview(posts, cp)
     has_audience = ov["posts_with_audience"] >= a.min_slot_posts()
-    metric = "uae_impressions" if has_audience else "impressions"
-    mlabel = "estimated UAE impressions" if has_audience else "impressions"
+    metric = "target_impressions" if has_audience else "impressions"
+    # Who the company wants to reach, in words, from its market profile
+    m = market.profile()
+    place = m["target_label"]
+    deciders = f"{' and '.join(m['target_industry_labels'])} decision-makers in {place}" if m["target_industry_labels"] else f"decision-makers in {place}"
+    zone = local_zone().key.split("/")[-1].replace("_", " ")
+    mlabel = f"estimated impressions in {place}" if has_audience else "impressions"
     vals = [v for v in (r.value(metric) for r in rows) if v is not None]
     baseline = median(vals) if vals else None
     out: list[dict[str, Any]] = []
@@ -139,7 +145,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
             when="This week (about 30 seconds per post)",
             who="Internal tracking (affects format and topic analysis)",
             why=parts + ["Format and topic comparisons are only as good as these labels."],
-            boost="Accurate labels show which formats and topics reach UAE decision-makers.",
+            boost=f"Accurate labels show which formats and topics reach {deciders}.",
             risk="None. Incorrect labels would mislead the analysis; verify rather than estimate.",
             confidence={"level": "high", "reason": "A data requirement, not a prediction."},
             measure={"metric": "Untagged posts and unconfirmed topics", "period": "This week", "target": "Zero"},
@@ -156,12 +162,12 @@ def build(posts: list[Post]) -> dict[str, Any]:
             id="audience-coverage", category="data", priority="medium",
             title="Record “Who saw this post” for more posts",
             when="At the 7-day mark of each post",
-            who="UAE decision-makers and schools",
+            who=deciders[0].upper() + deciders[1:],
             why=[
                 f"Only {ov['posts_with_audience']} of {ov['posts_at_checkpoint']} posts have audience data.",
-                "Without audience data, posts can be ranked by total impressions but not by reach among UAE schools and decision-makers.",
+                f"Without audience data, posts can be ranked by total impressions but not by reach among {deciders}.",
             ],
-            boost="Allows suggestions to optimise for relevant UAE reach rather than total impressions.",
+            boost=f"Allows suggestions to optimise for reach in {place} rather than total impressions.",
             risk="None. Requires about 2 minutes per post.",
             confidence={"level": "high", "reason": "A data requirement, not a prediction."},
             measure={"metric": "Posts with audience data", "period": "Weekly", "target": "Every post older than 7 days"},
@@ -179,9 +185,9 @@ def build(posts: list[Post]) -> dict[str, Any]:
         lift = best["median"] / baseline - 1
         out.append(_s(
             id="timing", category="timing", priority="medium" if lift >= 0.1 else "low",
-            title=f"Schedule upcoming posts on {best['day']}, {best['slot']} (UAE)",
-            when=f"{best['day']}s, {best['slot']} UAE time",
-            who="Your current audience, weighted to UAE viewers" if has_audience else "Your current audience",
+            title=f"Schedule upcoming posts on {best['day']}, {best['slot']} ({zone})",
+            when=f"{best['day']}s, {best['slot']} {zone} time",
+            who=f"Your current audience, weighted to viewers in {place}" if has_audience else "Your current audience",
             why=[
                 f"{best['posts']} posts in this slot had a median of {_n(best['median'])} {mlabel}, vs {_n(baseline)} across all posts ({_pct(lift)}).",
                 "Strongest slot with sufficient posts for comparison; slots with fewer posts are excluded.",
@@ -192,7 +198,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
                 "the advantage may also reflect the topics posted then. Continue testing one other slot each week."
             ),
             confidence=_confidence(best["posts"], _share(
-                rows, metric, baseline, lambda r: r.post.time_known and r.uae.strftime("%A") == best["day"] and slot_label(r.uae) == best["slot"],
+                rows, metric, baseline, lambda r: r.post.time_known and r.local.strftime("%A") == best["day"] and slot_label(r.local) == best["slot"],
             )),
             measure={"metric": f"Median {mlabel} of the next 4 posts in this slot", "period": "4 weeks", "target": f"Above {_n(baseline)}"},
             action={"label": "See heatmap", "to": "/data?tab=timing"},
@@ -203,7 +209,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
             out.append(_s(
                 id="timing-test", category="timing", priority="medium",
                 title="Run a posting-time test in two promising slots",
-                when=" and ".join(f"{c['day']} {c['slot']}" for c in cells) + " (UAE)",
+                when=" and ".join(f"{c['day']} {c['slot']}" for c in cells) + f" ({zone})",
                 who="Your current audience",
                 why=[
                     f"No slot has {a.min_slot_posts()}+ posts yet, so no time can be called best.",
@@ -217,7 +223,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
             ))
 
     # ---------------------------------------------------------------- format
-    fkey = "median_uae_impressions" if has_audience else "median_impressions"
+    fkey = "median_target_impressions" if has_audience else "median_impressions"
     fmts = [
         f for f in reports.format_comparison(posts, cp)
         if f["format"] != "untagged" and _count(f, has_audience) >= 3 and f[fkey] is not None
@@ -232,7 +238,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
                 id="format", category="format", priority="medium",
                 title=f"Use more {name} posts",
                 when="1–2 of your next 4 posts",
-                who="UAE decision-makers" if has_audience else "Your current audience",
+                who=deciders[0].upper() + deciders[1:] if has_audience else "Your current audience",
                 why=[
                     f"{n} {name} posts{' with audience data' if has_audience else ''} reached a median of {_n(top[fkey])} {mlabel}, vs {_n(baseline)} overall ({_pct(lift)}).",
                 ],
@@ -247,7 +253,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
             ))
 
     # ---------------------------------------------------------------- topics
-    gkey = "median_uae_impressions" if has_audience else "median_impressions"
+    gkey = "median_target_impressions" if has_audience else "median_impressions"
     topics = [g for g in reports.groups(posts, cp, "topic") if _count(g, has_audience) >= 3 and g["key"] != "(not set)" and g[gkey] is not None]
     suffix = " with audience data" if has_audience else ""
     if topics:
@@ -259,7 +265,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
                 id="topic-more", category="topic", priority="medium",
                 title=f"Increase posts on “{best_t['key']}” with a new angle",
                 when="1 of your next 3 posts",
-                who="UAE schools and decision-makers" if has_audience else "Your current audience",
+                who=deciders[0].upper() + deciders[1:] if has_audience else "Your current audience",
                 why=[f"{_count(best_t, has_audience)} posts on this topic{suffix} reached a median of {_n(best_t[gkey])} {mlabel}, vs {_n(baseline)} overall ({_pct(lift)})."],
                 boost="Topics with proven audience response tend to keep performing and strengthen brand recognition.",
                 risk="Repeating the same angle causes topic fatigue and lower reach. Vary the angle (case study, checklist, opinion, question).",
@@ -276,7 +282,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
                 when="Before the next post on this topic",
                 who="The segment this topic is meant for",
                 why=[f"{_count(worst_t, has_audience)} posts on this topic{suffix} had a median of {_n(worst_t[gkey])} {mlabel}, vs {_n(baseline)} overall ({_pct(drop)})."],
-                boost="A stronger hook, a different format or a UAE-specific example can improve an underperforming topic.",
+                boost=f"A stronger hook, a different format or an example from {place} can improve an underperforming topic.",
                 risk="Dropping the topic may lose a small but valuable audience. Review who engaged before deciding.",
                 confidence=_confidence(
                     _count(worst_t, has_audience), _share(rows, metric, baseline, lambda r: r.post.topic == worst_t["key"], below=True), below=True
@@ -339,7 +345,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
         ))
 
     w30 = next((w for w in cons["windows"] if w["days"] == 30), None)
-    trend_key = "uae_impressions_trend" if has_audience else "median_impressions_trend"
+    trend_key = "target_impressions_trend" if has_audience else "median_impressions_trend"
     if w30 and w30.get(trend_key) == "declining":
         out.append(_s(
             id="decline", category="trend", priority="high",

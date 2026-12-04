@@ -1,4 +1,4 @@
-"""Company knowledge base: what Claude should know about AVAIBE (services, projects, clients, policies).
+"""Company knowledge base: what Claude should know about the company (services, projects, clients, policies).
 
 A source applies to every account (no accounts set: company-wide facts) or only to the accounts set on it (e.g. a
 second company page). Each source is split into chunks so a Claude feature can pull only the few passages that matter

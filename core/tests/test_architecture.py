@@ -37,6 +37,15 @@ REMOVED = {
 }
 
 
+# The app works for any company and market (Settings -> Market). A country, time zone or currency written into the code
+# would quietly assume one market again; it belongs in the presets (core/constants/markets.py) or the company's profile.
+MARKET_WORDS = r"\b(UAE|Asia/Dubai|AED)\b"
+MARKET_WORDS_ALLOWED = {
+    "core/constants/markets.py": "the presets: the one place for country, zone and currency values",
+    "core/services/calendar_data.py": "the dates of each country's calendar (holiday names like UAE National Day)",
+}
+
+
 # Called by Django or DRF by name, never from our code (for the dead-code check)
 FRAMEWORK_CLASSES = {"Meta", "Command", "IsSignedIn"}
 FRAMEWORK_CLASS_ENDINGS = ("Admin", "Config", "Middleware", "Backend", "Validator", "Filter", "Authentication")
@@ -111,3 +120,14 @@ class StructureTests(SimpleTestCase):
                 text = f.read_text(encoding="utf-8-sig")
                 problems += [f"{rel}: {why}" for pattern, why in REMOVED.items() if re.search(pattern, text)]
         self.assertEqual(problems, [], "Code for a removed feature (see docs/architecture.md, Decisions):\n" + "\n".join(problems))
+
+    def test_no_fixed_market_in_the_code(self):
+        problems = []
+        for package in ("core", "config"):
+            for f, rel in _files(package):
+                if rel in MARKET_WORDS_ALLOWED:
+                    continue
+                for n, line in enumerate(f.read_text(encoding="utf-8-sig").splitlines(), 1):
+                    if re.search(MARKET_WORDS, line):
+                        problems.append(f"{rel}:{n}: {line.strip()[:100]}")
+        self.assertEqual(problems, [], "A fixed market in the code; use the market profile (core/services/market.py):\n" + "\n".join(problems))

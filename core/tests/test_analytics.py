@@ -6,7 +6,7 @@ from datetime import date
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from core.models import Account, Post, Snapshot
+from core.models import Account, Company, Post, Snapshot
 from core.services.analytics import performance as analytics
 from core.services.analytics import reports
 from core.services.imports import linkedin_export
@@ -150,7 +150,8 @@ class SimilarPostsTests(TestCase):
     def test_same_topic_and_verdict(self):
         from datetime import datetime, timedelta, timezone
 
-        acc = make_account(name="AVAIBE", kind="company")
+        avaibe = Company.objects.get(slug="avaibe")  # its topics (migration 0042) sort the posts and the ideas
+        acc = make_account(company=avaibe, name="AVAIBE", kind="company")
         base = datetime(2026, 9, 1, 8, tzinfo=timezone.utc)
         rows = [
             ("AVAIBE Tech Debate", "Tech Debate: Team A vs Team B on AI coding tools", 400),
@@ -168,7 +169,7 @@ class SimilarPostsTests(TestCase):
             {"key": "school", "text": "School leaders series", "topic": "Education & LMS"},
             {"key": "none", "text": "Ask founders to share posts"},
         ]
-        with as_owner():
+        with as_owner(avaibe):
             r = client.post("/api/analytics/similar-posts", {"account_id": acc.id, "queries": q}, format="json")
         self.assertEqual(r.status_code, 200, r.content)
         res = r.json()["results"]
@@ -185,7 +186,8 @@ class TimingModelTests(TestCase):
         import random
         from datetime import timedelta
 
-        from core.services.analytics.timing import WORK_SLOTS, Obs, day_labels
+        from core.common.timeutil import work_slot_labels
+        from core.services.analytics.timing import Obs, day_labels
 
         rng = random.Random(seed)
         topics_ = {"erp": 0.3, "ai": 0.0, "lms": -0.2, "cyber": 0.1}
@@ -194,7 +196,7 @@ class TimingModelTests(TestCase):
         while d <= date(2026, 11, 15):
             if d.weekday() < 5:
                 for _ in range(rng.choice([1, 1, 2])):
-                    slot, fmt, topic = rng.choice(WORK_SLOTS), rng.choice(list(fmts)), rng.choice(list(topics_))
+                    slot, fmt, topic = rng.choice(work_slot_labels()), rng.choice(list(fmts)), rng.choice(list(topics_))
                     labels = day_labels(d)
                     y = math.log(150) + 0.25 * (d - date(2025, 11, 20)).days / 360 + fmts[fmt] + topics_[topic]
                     if plant:

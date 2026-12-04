@@ -39,6 +39,7 @@ from core.conf import FRONTEND_URL, dev_links, email_configured, microsoft_confi
 from core.models import User
 from core.schemas.signin import DeleteAccountIn, LoginIn, PasswordChangeIn, PasswordResetIn, PasswordResetRequestIn
 from core.schemas.signup import RegisterIn, SignupIn, TokenIn
+from core.services import market
 from core.services.auth import AuthError, account_deletion, invitations, microsoft, resets, sessions, signin, signups, tokens
 
 
@@ -103,6 +104,8 @@ def me(request):
                 else []
             ),
             "default_account_id": default_account_id(user),
+            # The company's market profile, resolved (time zone, currency, work days...): every page reads it
+            "market": market.profile(user.company_id) if user.company_id else None,
         }
     )
 

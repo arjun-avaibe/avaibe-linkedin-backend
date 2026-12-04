@@ -14,7 +14,7 @@ class LeadsApiTests(TestCase):
         acc = make_account(name="Co", kind="company")
         client = APIClient()
         body = {"account_id": acc.id, "received_on": "2026-11-10", "source": "company_post", "company": "Example School",
-                "in_uae": True, "role": "Principal", "decision_maker": True, "service": "LMS", "value_aed": 40000}
+                "in_target_market": True, "role": "Principal", "decision_maker": True, "service": "LMS", "value": 40000}
         with as_owner():
             r = client.post("/api/leads", body, format="json")
             self.assertEqual(r.status_code, 201, r.content)
@@ -33,7 +33,7 @@ class LeadsApiTests(TestCase):
             self.assertTrue(lead["is_qualified"])
             r = client.put(f"/api/leads/{lead['id']}", {**body, "qualified": False}, format="json")
             self.assertEqual((r.json()["qualified"], r.json()["is_qualified"]), (False, False))
-            r = client.put(f"/api/leads/{lead['id']}", {**body, "in_uae": None}, format="json")
+            r = client.put(f"/api/leads/{lead['id']}", {**body, "in_target_market": None}, format="json")
             self.assertIsNone(r.json()["is_qualified"])  # unknown until UAE is known
             # First reply: recorded once, not moved by a second click
             first = client.post(f"/api/leads/{lead['id']}/replied").json()["replied_at"]
