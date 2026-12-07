@@ -280,7 +280,7 @@ class CalendarTests(TestCase):
     def test_saudi_company_sees_saudi_dates_only(self):
         its = self.items()
         holidays = {(i["title"], i["country"]) for i in its if i["kind"] == "holiday"}
-        self.assertIn(("Saudi National Day", "Saudi Arabia"), holidays)
+        self.assertIn(("National Day", "Saudi Arabia"), holidays)
         self.assertFalse(any(c == "United Arab Emirates" for _, c in holidays))
         self.assertFalse(any(i["title"] == "GITEX Global" for i in its))  # a Dubai event
         ramadan = next(i for i in its if i["title"] == "Ramadan")
@@ -292,11 +292,23 @@ class CalendarTests(TestCase):
         self.assertEqual(kinds, {("holiday", "United Arab Emirates"), ("holiday", "Saudi Arabia"), ("other_holiday", "India")})
         self.assertTrue(any(i["tag"] == "summer" for i in its))
 
-    def test_countries_without_holiday_dates_are_named(self):
+    def test_every_offered_country_has_its_holidays(self):
+        from core.constants.markets import COUNTRIES
+        from core.services import calendar_data
         from core.services.calendar import holidays_missing
 
-        self.items(target_countries=["SA", "QA"])
-        self.assertEqual(holidays_missing(), ["Qatar"])
+        self.assertEqual([c for c in COUNTRIES if not calendar_data.public_holidays(c)], [])
+        its = self.items(target_countries=["QA"])
+        self.assertIn(("Qatar National Day", "Qatar"), {(i["title"], i["country"]) for i in its if i["kind"] == "holiday"})
+        self.assertEqual(holidays_missing(), [])
+
+    def test_days_of_one_holiday_are_joined(self):
+        from core.services import calendar_data
+
+        eid = next(r for r in calendar_data.public_holidays("SA") if r[2] == "Eid al-Fitr" and r[0].startswith("2026"))
+        self.assertEqual((eid[0], eid[1]), ("2026-03-19", "2026-03-24"))  # four days plus the observed ones
+        later = [r for r in calendar_data.public_holidays("AE") if r[0].startswith("2027-03")]
+        self.assertEqual(later[0][5], "expected")  # Islamic holidays ahead are estimates
 
     def test_posting_time_model_uses_the_market(self):
         from datetime import date

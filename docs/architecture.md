@@ -43,7 +43,8 @@ core/
     planner.py              The publishing queue: approve, withdraw, files, Mark as posted
     leads.py                Leads: qualification and the rules for saving one
     calendar.py             Content calendar (posts, planned posts and timing advice for a date range)
-    calendar_data.py        Holidays, events and awareness days
+    calendar_data.py        Calendar dates per country: public holidays from the `holidays` library, plus the app's
+                            own periods, events and awareness days
     knowledge.py            Knowledge base: sources, chunks, search
     linkedin_sync.py        Pulling a company page from LinkedIn's Community Management API (used by dev_tools now;
                             ready for when LinkedIn approves the API)
@@ -194,7 +195,7 @@ Hiding something in the UI is not access control.
   for things the person may not see (never 403 for those, so nobody can probe which accounts exist).
 - **Market**: nothing assumes a country, industry or customer. `market.profile()` resolves the company's market
   (saved values, then presets); analytics, wording and Claude prompts (`ai/context.fill()`) read it. A test fails the build
-  on "UAE", "Asia/Dubai" or "AED" outside the presets and the UAE holiday calendar.
+  on "UAE", "Asia/Dubai" or "AED" outside the presets and the calendar's own dates.
 - **Time**: store UTC; dates, "today" and posting slots use the company's time zone and posting hours (its market
   profile), set per request by `market.use_company()` (`core/common/timeutil.py`). API fields say `_local`, never a country.
 - **Secrets** only in the environment or `.env` (never committed). New variables go in `.env.example` with a comment.

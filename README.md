@@ -65,7 +65,8 @@ only) are at http://localhost:5175/admin/.
 - **Dashboard and Data:** KPIs against the previous period, best posts, formats, posts per week, audience.
 - **Suggestions:** each says what, when and for whom, why (evidence from your data), how it can help or hurt reach,
   confidence and how to measure it. Claude adds strategy ideas and brand trends on request.
-- **Calendar:** posts, planned posts, UAE and India holidays, events, and the best posting times per day.
+- **Calendar:** posts, planned posts, the public holidays of the company's target countries (from the `holidays`
+  library; extra countries' holidays as notes), events, and the best posting times per day.
 - **Publishing queue:** draft → approved (for a planned time; a reminder appears then) → posted on LinkedIn by hand →
   **Mark as posted** with the link, which starts tracking it under the same ID (P-0042). Company pages can't be posted
   to by the app until LinkedIn approves its Community Management API.

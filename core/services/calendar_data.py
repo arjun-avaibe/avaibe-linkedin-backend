@@ -1,25 +1,31 @@
 """Dates the content calendar shows: public holidays, special periods, events and awareness days, each for a country
 (ISO code) or for everywhere ("").
 
+Public holidays come from the `holidays` library (official national holidays for every country the app offers,
+updated with the library; Islamic holidays ahead are its estimates, shown as "expected"). The other dates are the
+app's own, below: Ramadan, summer, school breaks, events, awareness days and quarter ends.
+
 A company sees the dates of its target countries (Settings -> Market) and the global ones; public holidays of the extra
 countries it chose under "Also show holidays for" appear as notes, not days off (for_market below).
-
-Sources: UAE government announcements (MoHRE / FAHR / MoE) via Gulf News, Khaleej Times and The National, checked
-2026-11-18; Saudi Arabia's private-sector holidays (HRSD) via published holiday guides, checked 2026-12-04; India
-holiday lists. Islamic holidays depend on the moon sighting: future ones are "expected" until confirmed. Add a country's
-dates here to cover it; COUNTRIES_WITH_HOLIDAYS updates by itself.
 
 kind: holiday | period | event | awareness | business (served as other_holiday for an "also show" country)
 status: confirmed | expected
 """
 
+import re
 from datetime import date
+from functools import lru_cache
 from typing import Any
+
+import holidays
 
 from core.constants.markets import COUNTRIES
 from core.services import market
 
 _E = list[dict[str, Any]]
+
+# The years the calendar covers
+YEARS = (2025, 2026, 2027)
 
 
 def _d(s: str) -> date:
@@ -28,53 +34,6 @@ def _d(s: str) -> date:
 
 # (start, end inclusive, title, kind, country, status, note)
 _ITEMS: list[tuple[str, str, str, str, str, str, str]] = [
-    # ---- United Arab Emirates: public holidays ----
-    ('2025-12-01', '2025-12-01', 'Commemoration Day', 'holiday', 'AE', 'confirmed', "Honours the UAE's martyrs"),
-    ('2025-12-02', '2025-12-03', 'UAE National Day (Eid Al Etihad)', 'holiday', 'AE', 'confirmed', ''),
-    ('2026-01-01', '2026-01-01', "New Year's Day", 'holiday', 'AE', 'confirmed', ''),
-    ('2026-03-19', '2026-03-22', 'Eid Al Fitr holiday', 'holiday', 'AE', 'confirmed', 'Eid was on 20 March; Ramadan ran the full 30 days'),
-    ('2026-05-26', '2026-05-26', 'Arafat Day', 'holiday', 'AE', 'confirmed', ''),
-    ('2026-05-27', '2026-05-29', 'Eid Al Adha', 'holiday', 'AE', 'confirmed', 'Private sector off 26–29 May; back on 1 June'),
-    ('2026-06-15', '2026-06-15', 'Hijri New Year (1448)', 'holiday', 'AE', 'confirmed', ''),
-    ('2026-08-28', '2026-08-28', "Prophet Muhammad's Birthday (holiday)", 'holiday', 'AE', 'confirmed', 'The birthday was Tue 25 Aug; the holiday was moved to Friday'),
-    ('2026-12-01', '2026-12-01', 'Commemoration Day', 'holiday', 'AE', 'expected', 'Check the official announcement'),
-    ('2026-12-02', '2026-12-03', 'UAE National Day (Eid Al Etihad)', 'holiday', 'AE', 'expected', 'Fixed dates; the government may add days'),
-    ('2027-01-01', '2027-01-01', "New Year's Day", 'holiday', 'AE', 'confirmed', ''),
-    ('2027-03-09', '2027-03-11', 'Eid Al Fitr holiday', 'holiday', 'AE', 'expected', 'Depends on the moon sighting; may run to 12 March'),
-    ('2027-05-15', '2027-05-15', 'Arafat Day', 'holiday', 'AE', 'expected', 'Depends on the moon sighting'),
-    ('2027-05-16', '2027-05-18', 'Eid Al Adha', 'holiday', 'AE', 'expected', 'Depends on the moon sighting'),
-    ('2027-06-06', '2027-06-06', 'Hijri New Year (1449)', 'holiday', 'AE', 'expected', 'Depends on the moon sighting; the holiday may be moved'),
-    ('2027-08-14', '2027-08-14', "Prophet Muhammad's Birthday", 'holiday', 'AE', 'expected', 'The holiday may be moved to the start or end of a week'),
-    ('2027-12-02', '2027-12-03', 'UAE National Day (Eid Al Etihad)', 'holiday', 'AE', 'expected', ''),
-    # ---- Saudi Arabia: public holidays (private sector) ----
-    ('2026-02-22', '2026-02-22', 'Founding Day', 'holiday', 'SA', 'confirmed', 'Fixed date'),
-    ('2026-03-19', '2026-03-22', 'Eid Al Fitr holiday', 'holiday', 'SA', 'confirmed', 'Private sector: four days from the end of work on 18 March'),
-    ('2026-05-26', '2026-05-29', 'Arafat Day and Eid Al Adha', 'holiday', 'SA', 'confirmed', 'Private sector: four days from Arafat Day'),
-    ('2026-09-23', '2026-09-23', 'Saudi National Day', 'holiday', 'SA', 'confirmed', 'Fixed date'),
-    ('2027-02-22', '2027-02-22', 'Founding Day', 'holiday', 'SA', 'confirmed', 'Fixed date'),
-    ('2027-03-09', '2027-03-12', 'Eid Al Fitr holiday', 'holiday', 'SA', 'expected', 'Depends on the moon sighting'),
-    ('2027-05-15', '2027-05-18', 'Arafat Day and Eid Al Adha', 'holiday', 'SA', 'expected', 'Depends on the moon sighting'),
-    ('2027-09-23', '2027-09-23', 'Saudi National Day', 'holiday', 'SA', 'confirmed', 'Fixed date'),
-    # ---- India: public and major regional holidays ----
-    ('2025-12-25', '2025-12-25', 'Christmas', 'holiday', 'IN', 'confirmed', ''),
-    ('2026-01-14', '2026-01-14', 'Pongal / Makar Sankranti', 'holiday', 'IN', 'confirmed', 'Regional: Tamil Nadu and others'),
-    ('2026-01-26', '2026-01-26', 'Republic Day', 'holiday', 'IN', 'confirmed', 'National'),
-    ('2026-03-04', '2026-03-04', 'Holi', 'holiday', 'IN', 'confirmed', 'Mainly north India'),
-    ('2026-08-15', '2026-08-15', 'Independence Day', 'holiday', 'IN', 'confirmed', 'National'),
-    ('2026-08-26', '2026-08-26', 'Onam (Thiruvonam)', 'holiday', 'IN', 'confirmed', 'Regional: Kerala'),
-    ('2026-10-02', '2026-10-02', 'Gandhi Jayanti', 'holiday', 'IN', 'confirmed', 'National'),
-    ('2026-10-20', '2026-10-20', 'Dussehra', 'holiday', 'IN', 'confirmed', ''),
-    ('2026-11-08', '2026-11-08', 'Diwali', 'holiday', 'IN', 'confirmed', 'Many people take the surrounding days off'),
-    ('2026-12-25', '2026-12-25', 'Christmas', 'holiday', 'IN', 'confirmed', ''),
-    ('2027-01-15', '2027-01-15', 'Pongal / Makar Sankranti', 'holiday', 'IN', 'expected', 'Some lists give 14 January'),
-    ('2027-01-26', '2027-01-26', 'Republic Day', 'holiday', 'IN', 'confirmed', 'National'),
-    ('2027-03-22', '2027-03-22', 'Holi', 'holiday', 'IN', 'expected', 'Some lists give 23 March'),
-    ('2027-08-15', '2027-08-15', 'Independence Day', 'holiday', 'IN', 'confirmed', 'National'),
-    ('2027-09-12', '2027-09-12', 'Onam (Thiruvonam)', 'holiday', 'IN', 'expected', 'Regional: Kerala'),
-    ('2027-10-02', '2027-10-02', 'Gandhi Jayanti', 'holiday', 'IN', 'confirmed', 'National'),
-    ('2027-10-09', '2027-10-09', 'Dussehra', 'holiday', 'IN', 'expected', ''),
-    ('2027-10-29', '2027-10-29', 'Diwali', 'holiday', 'IN', 'expected', ''),
-    ('2027-12-25', '2027-12-25', 'Christmas', 'holiday', 'IN', 'confirmed', ''),
     # ---- Special periods ----
     ('2026-02-18', '2026-03-19', 'Ramadan', 'period', '', 'confirmed', 'Shorter working hours; people are online later in the evening'),
     ('2027-02-08', '2027-03-09', 'Ramadan', 'period', '', 'expected', 'Depends on the moon sighting'),
@@ -110,17 +69,48 @@ _ITEMS: list[tuple[str, str, str, str, str, str, str]] = [
 # Quarter ends: a useful hook for finance and operations content everywhere
 _QUARTER_ENDS = ['2025-12-31', '2026-03-31', '2026-06-30', '2026-09-30', '2026-12-31', '2027-03-31', '2027-06-30', '2027-09-30', '2027-12-31']
 
-# The countries whose public holidays are listed here
-COUNTRIES_WITH_HOLIDAYS = sorted({r[4] for r in _ITEMS if r[3] == "holiday"})
+# The countries whose public holidays the library knows
+COUNTRIES_WITH_HOLIDAYS = set(holidays.list_supported_countries())
 
 # Which periods the posting-time model treats as their own kind of day
 PERIOD_TAGS = {"Ramadan": "ramadan", "Summer": "summer"}
 
+_MARKS = re.compile(r"\s*\((estimated|observed)\)", re.IGNORECASE)
 
-def all_items() -> _E:
-    out: _E = []
-    for start, end, title, kind, country, status, note in _ITEMS:
-        out.append({"start": start, "end": end, "title": title, "kind": kind, "country": country, "status": status, "note": note})
+
+def _base(name: str) -> str:
+    """"Eid al-Fitr Holiday (observed)" -> "Eid al-Fitr": consecutive days of one holiday share a base name."""
+    return re.sub(r"\s+Holiday$", "", _MARKS.sub("", name)).strip()
+
+
+@lru_cache(maxsize=64)
+def public_holidays(country: str) -> tuple[tuple[str, str, str, str, str, str, str], ...]:
+    """A country's public holidays as rows like _ITEMS, consecutive days of the same holiday joined into one."""
+    if country not in COUNTRIES_WITH_HOLIDAYS:
+        return ()
+    found = holidays.country_holidays(country, years=YEARS, language="en_US")
+    days: list[tuple[date, str, bool]] = []
+    for day, names in sorted(found.items()):
+        for name in names.split("; "):
+            days.append((day, _base(name), "estimated" in name.lower()))
+    out: list[tuple[str, str, str, str, str, str, str]] = []
+    for day, name, estimated in days:
+        last = out[-1] if out else None
+        if last and last[2] == name and 0 < (day - _d(last[1])).days <= 2:  # same holiday, at most one day apart
+            status = "expected" if estimated or last[5] == "expected" else "confirmed"
+            out[-1] = (last[0], day.isoformat(), name, "holiday", country, status, last[6])
+            continue
+        note = "Estimated date; depends on the moon sighting" if estimated else ""
+        out.append((day.isoformat(), day.isoformat(), name, "holiday", country, "expected" if estimated else "confirmed", note))
+    return tuple(out)
+
+
+def all_items(countries: tuple[str, ...] = ()) -> _E:
+    """The app's own dates, plus the public holidays of the given countries."""
+    rows = list(_ITEMS) + [r for c in countries for r in public_holidays(c)]
+    out: _E = [
+        {"start": s, "end": e, "title": t, "kind": k, "country": c, "status": st, "note": n} for s, e, t, k, c, st, n in rows
+    ]
     for q in _QUARTER_ENDS:
         out.append({"start": q, "end": q, "title": "Quarter end", "kind": "business", "country": "", "status": "confirmed",
                     "note": "Many businesses close their books for the quarter"})
@@ -134,7 +124,7 @@ def for_market() -> _E:
     p = market.profile()
     targets, extra = set(p["target_countries"]), set(p["holiday_countries"]) - set(p["target_countries"])
     out: _E = []
-    for i in all_items():
+    for i in all_items(tuple(dict.fromkeys([*p["target_countries"], *p["holiday_countries"]]))):
         c = i["country"]
         if c and c not in targets and not (i["kind"] == "holiday" and c in extra):
             continue
@@ -150,8 +140,7 @@ def items_between(start: date, end: date) -> _E:
 
 
 def covered_years() -> tuple[int, int]:
-    days = [_d(i["start"]) for i in all_items()]
-    return min(days).year, max(days).year
+    return YEARS[0], YEARS[-1]
 
 
-__all__ = ["COUNTRIES_WITH_HOLIDAYS", "all_items", "covered_years", "for_market", "items_between"]
+__all__ = ["COUNTRIES_WITH_HOLIDAYS", "all_items", "covered_years", "for_market", "items_between", "public_holidays"]
