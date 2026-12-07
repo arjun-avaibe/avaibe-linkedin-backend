@@ -1,8 +1,9 @@
 """Pull a company page's data from LinkedIn's Community Management API into the app's tables.
 
 Works the same against the real API and the local mock (see core.integrations.linkedin.community_api.LinkedInAPI).
-Nothing in production calls it yet: it is ready for when LinkedIn approves the API. Until then the data
-comes from LinkedIn's export files (core/services/imports/linkedin_export.py), and dev_tools uses it against the mock.
+Runs for a page connected to LinkedIn (core/services/linkedin_connection.py); dev_tools also runs it against the mock.
+Pages without a connection get their data from LinkedIn's export files (core/services/imports/linkedin_export.py).
+A post imported from an export earlier is matched (export_twin) and updated, not added again.
 
 What is stored, and why (LinkedIn's data storage rules):
 - posts: text, exact publish time, format, link              → Post
@@ -17,15 +18,19 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
 from django.db import transaction
+from django.db.models import Max
 
+from core.common.timeutil import as_utc
+from core.constants.linkedin import FRESH_DAYS, HISTORY_DAYS, NAMES_MAX_AGE, QUICK_POSTS, VIDEO_REFRESH_EVERY_DAYS
 from core.integrations.linkedin.community_api import (
     LinkedInAPI,
+    LinkedInAPIError,
     enc,
     rl_list,
     rl_time,
 )
 from core.integrations.linkedin.standardized import STAFF_LABELS
-from core.models import Account, PageAudience, PageDaily, Post, Snapshot
+from core.models import Account, LinkedInName, PageAudience, PageDaily, Post, Snapshot
 from core.services import market, topics
 
 API_NOTE = "From LinkedIn API"
@@ -34,6 +39,7 @@ API_NOTE = "From LinkedIn API"
 @dataclass
 class SyncResult:
     account: str
+    full: bool = True
     calls: int = 0
     posts_created: int = 0
     posts_updated: int = 0
@@ -53,10 +59,14 @@ def little_to_text(little: str) -> str:
 
 
 def post_format(content: dict | None) -> str:
+    """Our format for a post's `content`. "newsletter" (shown as Article) covers link posts and LinkedIn articles and
+    newsletter editions, as LinkedIn's own export groups them."""
     if not content:
         return "text"
-    if "article" in content:
+    if "article" in content:  # a shared link
         return "newsletter"
+    if "reference" in content:  # a LinkedIn article / newsletter edition, or a shared event
+        return "newsletter" if content["reference"].get("id", "").startswith("urn:li:linkedInArticle:") else "text"
     if "poll" in content:
         return "poll"
     if "multiImage" in content:
@@ -80,6 +90,21 @@ def ms_to_dt(ms: int) -> datetime:
     return datetime.fromtimestamp(ms / 1000, tz=timezone.utc)
 
 
+def _caption_key(caption: str | None) -> str:
+    return re.sub(r"\W+", " ", (caption or "").lower()).strip()[:80]
+
+
+def export_twin(account: Account, published: datetime, caption: str) -> Post | None:
+    """The same post imported earlier from LinkedIn's export, if any. The export links posts by activity id, the API
+    by share/ugcPost id, so they are matched by the posting date (the export has no time) and the caption's opening."""
+    key = _caption_key(caption)
+    if len(key) < 20:
+        return None
+    near = Post.objects.filter(account=account, time_known=False,
+                               published_at__range=(published - timedelta(days=2), published + timedelta(days=2)))
+    return next((p for p in near if _caption_key(p.caption) == key), None)
+
+
 def save_snapshot(post: Post, now: datetime, values: dict) -> bool:
     """Store lifetime numbers at the post's current age. Never overwrites numbers someone typed in."""
     cp = checkpoint_for_age((now - post.published_at).total_seconds() / 3600)
@@ -95,98 +120,170 @@ def save_snapshot(post: Post, now: datetime, values: dict) -> bool:
 # ---------------------------------------------------------------- standardized data (names for codes)
 
 class Names:
-    """Turns urn:li:geo:… / function / seniority / industry codes into names with a handful of bulk calls."""
+    """Turns urn:li:geo:… / function / seniority / industry codes into names. Names are kept in LinkedInName: the
+    lists are fetched again after NAMES_MAX_AGE, and locations only when a new one appears."""
 
-    def __init__(self, api: LinkedInAPI):
+    PAGE = 100
+    LISTS = {
+        "functions": "/rest/functions",
+        "seniorities": "/rest/seniorities",
+        "industries": "/rest/industryTaxonomyVersions/DEFAULT/industries",
+    }
+
+    def __init__(self, api: LinkedInAPI, now: datetime):
         self.api = api
+        self.now = now
         self.tables: dict[str, dict[str, str]] = {}
 
-    def _all(self, kind: str, path: str) -> dict[str, str]:
+    @staticmethod
+    def _name(e: dict) -> str:
+        return e["name"]["localized"]["en_US"]
+
+    def _table(self, kind: str) -> dict[str, str]:
         if kind not in self.tables:
-            body = self.api.get(path)
-            self.tables[kind] = {str(e["id"]): e["name"]["localized"]["en_US"] for e in body.get("elements", [])}
+            newest = LinkedInName.objects.filter(kind=kind).aggregate(m=Max("updated_at"))["m"]
+            if kind in self.LISTS and (newest is None or as_utc(newest) < self.now - NAMES_MAX_AGE):
+                self._fetch_list(kind)
+            self.tables[kind] = dict(LinkedInName.objects.filter(kind=kind).values_list("code", "name"))
         return self.tables[kind]
 
+    def _fetch_list(self, kind: str) -> None:
+        """The whole list, page by page (LinkedIn pages these lists without always saying there is more)."""
+        found: dict[str, str] = {}
+        for start in range(0, 5000, self.PAGE):
+            els = self.api.get(self.LISTS[kind], f"start={start}&count={self.PAGE}").get("elements", [])
+            found.update({str(e["id"]): self._name(e) for e in els})
+            if len(els) < self.PAGE:
+                break
+        with transaction.atomic():
+            LinkedInName.objects.filter(kind=kind).delete()
+            LinkedInName.objects.bulk_create([LinkedInName(kind=kind, code=c, name=n[:200]) for c, n in found.items()])
+
+    def _lookup(self, kind: str, urn: str) -> str:
+        """A code's name: from the list, else asked for on its own (and kept); the code itself if LinkedIn has none."""
+        key = urn.rsplit(":", 1)[-1]
+        table = self._table(kind)
+        if key not in table:
+            try:
+                table[key] = self._name(self.api.get(f"{self.LISTS[kind]}/{key}"))
+                LinkedInName.objects.update_or_create(kind=kind, code=key, defaults={"name": table[key][:200]})
+            except (LinkedInAPIError, KeyError):
+                table[key] = urn
+        return table[key]
+
     def function(self, urn: str) -> str:
-        return self._all("functions", "/rest/functions").get(urn.rsplit(":", 1)[-1], urn)
+        return self._lookup("functions", urn)
 
     def seniority(self, urn: str) -> str:
-        return self._all("seniorities", "/rest/seniorities").get(urn.rsplit(":", 1)[-1], urn)
+        return self._lookup("seniorities", urn)
 
     def industry(self, urn: str) -> str:
-        return self._all("industries", "/rest/industryTaxonomyVersions/DEFAULT/industries").get(urn.rsplit(":", 1)[-1], urn)
+        return self._lookup("industries", urn)
 
     def geos(self, urns: list[str]) -> dict[str, str]:
-        ids = [u.rsplit(":", 1)[-1] for u in urns]
-        out = {}
-        for i in range(0, len(ids), 50):
-            body = self.api.get("/rest/geo", "ids=List(" + ",".join(ids[i:i + 50]) + ")")
-            out.update({k: v["defaultLocalizedName"]["value"] for k, v in body.get("results", {}).items()})
-        return {u: out.get(u.rsplit(":", 1)[-1], u) for u in urns}
+        known = self._table("geo")
+        missing = list(dict.fromkeys(u.rsplit(":", 1)[-1] for u in urns if u.rsplit(":", 1)[-1] not in known))
+        for i in range(0, len(missing), 50):
+            body = self.api.get("/rest/geo", "ids=List(" + ",".join(missing[i:i + 50]) + ")")
+            found = {k: v["defaultLocalizedName"]["value"] for k, v in body.get("results", {}).items()}
+            LinkedInName.objects.bulk_create([LinkedInName(kind="geo", code=k, name=v[:200]) for k, v in found.items()],
+                                             ignore_conflicts=True)
+            known.update(found)
+        return {u: known.get(u.rsplit(":", 1)[-1], u) for u in urns}
 
 
 # ---------------------------------------------------------------- company page
 
-def sync_company(account: Account, api: LinkedInAPI, now: datetime | None = None) -> SyncResult:
+def _list_posts(api: LinkedInAPI, account: Account, org: str, now: datetime, full: bool) -> list[dict]:
+    """Newest first. Quick: the newest QUICK_POSTS (one call). Full: everything, or, once the page's history is
+    stored, back to HISTORY_DAYS (older posts don't change and have no numbers)."""
+    query = f"q=author&author={enc(org)}&sortBy=CREATED"
+    if not full:
+        return api.get("/rest/posts", f"{query}&count={QUICK_POSTS}&start=0").get("elements", [])
+    cutoff = now - timedelta(days=HISTORY_DAYS)
+    have_history = Post.objects.filter(account=account, linkedin_post_id__startswith="urn:li:", published_at__lt=cutoff).exists()
+    items: list[dict] = []
+    for start in range(0, 100_000, 100):
+        els = api.get("/rest/posts", f"{query}&count=100&start={start}").get("elements", [])
+        items.extend(els)
+        if len(els) < 100 or (have_history and ms_to_dt(els[-1]["publishedAt"]) < cutoff):
+            break
+    return items
+
+
+def sync_company(account: Account, api: LinkedInAPI, now: datetime | None = None, full: bool = True) -> SyncResult:
+    """Full: every post's numbers, page totals per day and demographics (once a day is enough: LinkedIn's page data is
+    daily). Quick: the newest posts and the numbers of posts younger than FRESH_DAYS, a few calls."""
     now = now or datetime.now(timezone.utc)
     org = account.linkedin_urn
-    res = SyncResult(account.name)
+    res = SyncResult(account.name, full=full)
     if not org or not org.startswith("urn:li:organization:"):
         raise ValueError(f"{account.name} has no LinkedIn organization id (urn:li:organization:…)")
     market.use_company(account.company_id)  # topics, segments and local time are the page's company's (run outside a request)
 
-    # 1. Posts (newest first, 100 per call)
-    items = api.all_pages("/rest/posts", f"q=author&author={enc(org)}&sortBy=CREATED")
-    by_urn: dict[str, Post] = {}
+    # 1. Posts
+    items = _list_posts(api, account, org, now, full)
     with transaction.atomic():
         for it in items:
             urn = it["id"]
             caption = little_to_text(it.get("commentary", ""))
             fmt = post_format(it.get("content"))
             url = f"https://www.linkedin.com/feed/update/{urn}/"
+            published = ms_to_dt(it["publishedAt"])
             post = Post.objects.filter(post_url=url).first()
+            if post and post.account_id != account.id:  # stored under another page: never move it across
+                res.notes.append(f"{urn} is stored under another page, skipped")
+                continue
+            post = post or export_twin(account, published, caption)
             fields = {
                 "account": account, "linkedin_post_id": urn, "author": account.name,
-                "published_at": ms_to_dt(it["publishedAt"]), "time_known": True, "format": fmt,
+                "post_url": url, "published_at": published, "time_known": True, "format": fmt,
                 "targeted": bool((it.get("distribution") or {}).get("targetEntities")),
                 "caption": caption, "hashtags": topics.hashtags(caption),
             }
             if post is None:
                 s = topics.suggest(caption)
-                post = Post.objects.create(post_url=url, topic=s["topic"], industry=s["industry"], cta=s["cta"],
-                                           topic_suggested=bool(s["topic"]), notes=API_NOTE, **fields)
+                Post.objects.create(topic=s["topic"], industry=s["industry"], cta=s["cta"],
+                                    topic_suggested=bool(s["topic"]), notes=API_NOTE, **fields)
                 res.posts_created += 1
             else:
+                if post.format != "untagged":  # keep a format the export or the team already gave the post
+                    del fields["format"]
                 for k, v in fields.items():
                     setattr(post, k, v)
                 post.save()
                 res.posts_updated += 1
-            by_urn[urn] = post
 
-    # 2. Lifetime numbers per post (only posts from the last 12 months have statistics)
-    year_ago = now - timedelta(days=365)
-    recent = [u for u, p in by_urn.items() if p.published_at >= year_ago]
+    # 2. Lifetime numbers per post: every post of the last 12 months (full), or the fresh ones (quick)
+    since = now - timedelta(days=365 if full else FRESH_DAYS)
+    targets = {p.linkedin_post_id: p for p in Post.objects.filter(
+        account=account, published_at__gte=since, linkedin_post_id__regex=r"^urn:li:(share|ugcPost):")}
     stats: dict[str, dict] = {}
     for key, prefix in (("shares", "urn:li:share:"), ("ugcPosts", "urn:li:ugcPost:")):
-        urns = [u for u in recent if u.startswith(prefix)]
+        urns = [u for u in targets if u.startswith(prefix)]
         for i in range(0, len(urns), 40):
             body = api.get("/rest/organizationalEntityShareStatistics",
                            f"q=organizationalEntity&organizationalEntity={enc(org)}&{key}={rl_list(urns[i:i + 40])}")
             for el in body.get("elements", []):
                 stats[el.get("share") or el.get("ugcPost")] = el["totalShareStatistics"]
 
-    # 3. Video views (videos up to ~6 months old)
+    # 3. Video views (LinkedIn has them for videos up to ~6 months old): fresh videos every sync; older ones in a full
+    # sync on one day of the week each, or when they have none yet
     views: dict[str, int] = {}
-    for u in recent:
-        p = by_urn[u]
-        if p.format == "video" and p.published_at >= now - timedelta(days=183):
-            body = api.get("/rest/videoAnalytics", f"q=entity&entity={enc(u)}&type=VIDEO_VIEW&aggregation=ALL")
-            els = body.get("elements", [])
+    day_number = now.date().toordinal()
+    for u, p in targets.items():
+        if p.format != "video" or p.published_at < now - timedelta(days=183):
+            continue
+        due = p.published_at >= now - timedelta(days=FRESH_DAYS) or (full and (
+            (p.id + day_number) % VIDEO_REFRESH_EVERY_DAYS == 0
+            or not Snapshot.objects.filter(post=p, video_views__isnull=False).exists()))
+        if due:
+            els = api.get("/rest/videoAnalytics", f"q=entity&entity={enc(u)}&type=VIDEO_VIEW&aggregation=ALL").get("elements", [])
             if els:
                 views[u] = els[0]["value"]
 
     with transaction.atomic():
-        for u in recent:
+        for u, p in targets.items():
             s = stats.get(u, {})  # posts with no activity are left out by LinkedIn: count as 0
             values = {
                 "impressions": s.get("impressionCount", 0), "clicks": s.get("clickCount", 0),
@@ -194,8 +291,12 @@ def sync_company(account: Account, api: LinkedInAPI, now: datetime | None = None
             }
             if u in views:
                 values["video_views"] = views[u]
-            if save_snapshot(by_urn[u], now, values):
+            if save_snapshot(p, now, values):
                 res.snapshots += 1
+
+    if not full:
+        res.calls = api.calls
+        return res
 
     # 4. Page totals per day: content, page views, new followers (last 12 months; followers up to 2 days ago)
     start_ms = int((now - timedelta(days=365)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
@@ -227,7 +328,7 @@ def sync_company(account: Account, api: LinkedInAPI, now: datetime | None = None
     res.days = len(days)
 
     # 5. Followers and visitors by country, job function, seniority, industry, company size (as of today)
-    names = Names(api)
+    names = Names(api, now)
     total = api.get(f"/rest/networkSizes/{enc(org)}", "edgeType=COMPANY_FOLLOWED_BY_MEMBER")["firstDegreeSize"]
     fol = api.get("/rest/organizationalEntityFollowerStatistics", f"q=organizationalEntity&organizationalEntity={enc(org)}")["elements"][0]
     vis = api.get("/rest/organizationPageStatistics", f"q=organization&organization={enc(org)}")["elements"][0]

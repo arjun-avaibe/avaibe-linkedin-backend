@@ -31,6 +31,11 @@ committed. **The API refuses to start if any required one is missing**, so a hal
 | `DJANGO_SECRET_KEY` | set by Render | generated once; changing it signs everyone out |
 | `ALLOWED_HOSTS`, `COOKIE_SECURE`, `BEHIND_PROXY`, `TRUSTED_PROXY_COUNT` | set by `render.yaml` | leave as they are |
 
+LinkedIn connection (Settings → General → Connect): `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` (the developer app's
+Auth tab) and `TOKEN_ENCRYPTION_KEY` (a Fernet key, see `.env.example`; keep a copy: changing it means connecting the
+pages again). The developer app's redirect URLs must include `FRONTEND_URL` + `/api/linkedin/callback`. Without all
+three, the Connect button doesn't show.
+
 Optional: `ANTHROPIC_API_KEY` (Claude features), `SECURE_HSTS_SECONDS=31536000` once the final domain is settled
 (browsers remember it, so turn it on only when the address won't change).
 

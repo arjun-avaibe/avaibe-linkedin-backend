@@ -285,6 +285,11 @@ development only (`DEBUG` on and no mail server), the reset and confirmation lin
 | `POST /api/team/<id>/transfer-ownership` | super admin | Make that admin the super admin; you become an admin |
 | `DELETE /api/team/invitations/<id>`, `POST /api/team/invitations/<id>/renew` | super admin | Revoke an invitation, or regenerate its link |
 | `POST /api/accounts` | super admin | Add a LinkedIn company page |
+| `GET /api/accounts/<id>/linkedin` | signed in | The page's LinkedIn connection and sync status (never the tokens) |
+| `POST /api/accounts/<id>/linkedin/connect`, `POST .../linkedin/page`, `DELETE /api/accounts/<id>/linkedin` | super admin | Connect the page to LinkedIn (returns LinkedIn's sign-in address), choose which of the member's pages it is, disconnect |
+| `POST /api/accounts/<id>/linkedin/sync` | signed in | Sync the page's data now (`only_if_due`: only if the last attempt is over 6 hours old) |
+| `GET /api/linkedin/usage` | signed in | The app's LinkedIn API calls today against its daily budget (counts only), calls per day, and the company's last sync |
+| `GET /api/linkedin/callback` | anyone, with a valid state | LinkedIn sends the browser back here; the state ties it to the owner who started (single use, 10 minutes) |
 | `GET /api/settings` | signed in | The company's settings |
 | `PUT /api/settings/<section>`, `POST /api/settings/<section>/reset` | super admin | Save or reset one section |
 

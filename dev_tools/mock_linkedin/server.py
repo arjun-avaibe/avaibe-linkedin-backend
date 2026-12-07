@@ -19,8 +19,10 @@ import json
 import os
 import zlib
 from datetime import date, datetime, timedelta, timezone
+from urllib.parse import urlencode
 
-from django.http import JsonResponse
+from django.http import HttpResponseRedirect, JsonResponse
+from django.views.decorators.csrf import csrf_exempt
 
 from dev_tools.mock_linkedin import MOCK_DIR
 from dev_tools.mock_linkedin.restli import (
@@ -98,6 +100,66 @@ def paging(items: list, request, extra: dict | None = None) -> dict:
 
 def is_admin_of(caller, org_urn, w) -> bool:
     return caller["role"] == "admin" and org_urn == w["organization"]["urn"]
+
+
+# ---------------------------------------------------------------- sign-in (OAuth 2.0)
+
+MOCK_CODE = "mock-code-page-admin"
+
+
+def authorize(request):
+    """LinkedIn's consent screen, approved at once: back to the app with a code (or the error LinkedIn sends when
+    the person cancels, with ?mock_cancel=1)."""
+    q = request.GET
+    if q.get("response_type") != "code" or not q.get("client_id") or not q.get("redirect_uri"):
+        return error(400, "INVALID_REQUEST", "response_type, client_id and redirect_uri are required")
+    back = {"state": q.get("state", "")}
+    if q.get("mock_cancel"):
+        back.update(error="user_cancelled_authorize", error_description="The user cancelled the authorization")
+    else:
+        back["code"] = MOCK_CODE
+    return HttpResponseRedirect(f"{q['redirect_uri']}?{urlencode(back)}")
+
+
+@csrf_exempt
+def access_token(request):
+    f = request.POST
+    if not f.get("client_id") or not f.get("client_secret"):
+        return JsonResponse({"error": "invalid_client", "error_description": "Client authentication failed"}, status=401)
+    if f.get("grant_type") == "authorization_code" and f.get("code") == MOCK_CODE:
+        pass
+    elif not (f.get("grant_type") == "refresh_token" and f.get("refresh_token") == "mock-refresh-page-admin"):
+        return JsonResponse({"error": "invalid_grant", "error_description": "The code or refresh token is invalid"}, status=400)
+    return JsonResponse({"access_token": "mock-page-admin", "expires_in": 5_184_000, "refresh_token": "mock-refresh-page-admin",
+                         "refresh_token_expires_in": 31_536_000, "scope": "r_organization_social,rw_organization_admin"})
+
+
+@csrf_exempt
+def introspect_token(request):
+    f = request.POST
+    if not f.get("client_id") or not f.get("client_secret"):
+        return JsonResponse({"error": "invalid_client", "error_description": "Client authentication failed"}, status=401)
+    known = f.get("token") in ("mock-page-admin", "mock-refresh-page-admin")
+    now = int(datetime.now(timezone.utc).timestamp())
+    if not known:
+        return JsonResponse({"active": False, "status": "revoked"})
+    return JsonResponse({"active": True, "status": "active", "client_id": f["client_id"], "auth_type": "3L",
+                         "scope": "r_organization_social,rw_organization_admin",
+                         "expires_at": now + (31_536_000 if "refresh" in f["token"] else 5_184_000)})
+
+
+def organization_acls(request):
+    """The pages the token's member has a role on (q=roleAssignee)."""
+    caller, err = guard(request)
+    if err:
+        return err
+    if request.GET.get("q") != "roleAssignee":
+        return error(400, "INVALID_PARAM", "Unsupported finder")
+    els = []
+    if caller["role"] == "admin":
+        els.append({"roleAssignee": "urn:li:person:mockadmin", "state": "APPROVED", "role": "ADMINISTRATOR",
+                    "organization": world()["organization"]["urn"]})
+    return JsonResponse(paging(els, request))
 
 
 # ---------------------------------------------------------------- organization statistics

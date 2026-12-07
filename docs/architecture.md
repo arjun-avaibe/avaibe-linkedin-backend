@@ -46,8 +46,14 @@ core/
     calendar_data.py        Calendar dates per country: public holidays from the `holidays` library, plus the app's
                             own periods, events and awareness days
     knowledge.py            Knowledge base: sources, chunks, search
-    linkedin_sync.py        Pulling a company page from LinkedIn's Community Management API (used by dev_tools now;
-                            ready for when LinkedIn approves the API)
+    linkedin_sync.py        Pulling a connected company page from LinkedIn's Community Management API into the app's
+                            tables; posts imported from an export earlier are matched, not added again
+    linkedin_connection.py  Connecting a page to LinkedIn (OAuth, choosing the page), keeping its tokens fresh, and
+                            syncing in a background thread: after connecting, on "Sync now", and when the app opens and
+                            the last sync is over 6 hours old (the hosting has no scheduler). The first sync of each UTC
+                            day is full (~20 calls); the others are quick (~3 calls: newest posts, fresh posts' numbers)
+    linkedin_usage.py       Counting the app's LinkedIn API calls (SyncRun) against LinkedIn's daily limits, which it
+                            doesn't report: Settings -> LinkedIn, and pausing automatic syncs (429 today, or over budget)
     settings_store.py       Settings edited on the Settings page, per company (audience, performance, brand, market)
     market.py               A company's market profile, resolved: target countries, industries and cities, time zone,
                             currency, work days, posting hours. Saved values win; empty ones come from the presets
@@ -63,10 +69,11 @@ core/
     brevo.py                Sending email through Brevo's API over HTTPS (a Django email backend)
     mail_domain.py          Whether an email's domain can receive mail (DNS)
     linkedin/community_api.py   Community Management API reader (real API or the mock)
+    linkedin/oauth.py           LinkedIn's sign-in (OAuth 2.0): the consent address, code and refresh-token swaps
     linkedin/standardized.py    LinkedIn's fixed codes (company size)
   models/<area>.py          Database models, one file per area; all re-exported from core/models/__init__.py
   common/                   Small helpers with no app dependencies: timeutil.py (UTC storage, the company's local time,
-                            posting slots), text.py, middleware.py (X-Request-ID and one log line per API call)
+                            posting slots), text.py, crypto.py (LinkedIn tokens encrypted at rest), middleware.py (X-Request-ID and one log line per API call)
   constants/<topic>.py      Fixed values, each list once: post formats, goals, checkpoints, planned statuses, lead
                             sources and stages, page kinds (SHOWN_KINDS), roles, genders, password limit...
                             markets.py: country and industry presets, the only place country or industry values belong

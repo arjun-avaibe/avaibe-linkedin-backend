@@ -8,6 +8,7 @@ Rest.li 2.0 encoding: URNs inside List(…) and path segments are URL-encoded; t
 (parentheses, commas, colons between keys) is sent as-is.
 """
 
+from collections import Counter
 from urllib.parse import quote
 
 import httpx
@@ -31,6 +32,11 @@ def rl_list(urns) -> str:
     return "List(" + ",".join(enc(u) for u in urns) + ")"
 
 
+def endpoint_of(path: str) -> str:
+    """'/rest/networkSizes/urn%3A…' -> 'networkSizes': the resource LinkedIn counts calls against."""
+    return path.split("/rest/", 1)[-1].split("?", 1)[0].split("/", 1)[0]
+
+
 def rl_time(start_ms: int, end_ms: int, granularity: str = "DAY") -> str:
     return f"(timeRange:(start:{start_ms},end:{end_ms}),timeGranularityType:{granularity})"
 
@@ -40,13 +46,18 @@ class LinkedInAPI:
         self.base = (base or conf.LINKEDIN_API_BASE).rstrip("/")
         self.version = version or conf.LINKEDIN_API_VERSION
         self.token = token
+        # What this client used, for the usage page: calls per endpoint, and how many LinkedIn refused
         self.calls = 0
+        self.by_endpoint: Counter[str] = Counter()
+        self.throttled = 0  # 429: a daily limit was reached
+        self.failed = 0  # other errors
         self.http = httpx.Client(timeout=timeout)
 
     def get(self, path: str, query: str = "") -> dict:
         """path like '/rest/posts' (already encoded segments); query already in Rest.li form."""
         url = f"{self.base}{path}" + (f"?{query}" if query else "")
         self.calls += 1
+        self.by_endpoint[endpoint_of(path)] += 1
         r = self.http.get(url, headers={
             "Authorization": f"Bearer {self.token}",
             "Linkedin-Version": self.version,
@@ -56,6 +67,10 @@ class LinkedInAPI:
             body = r.json()
         except ValueError:
             body = r.text
+        if r.status_code == 429:
+            self.throttled += 1
+        elif r.status_code >= 400:
+            self.failed += 1
         if r.status_code >= 400:
             raise LinkedInAPIError(r.status_code, body)
         return body

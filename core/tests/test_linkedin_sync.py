@@ -75,6 +75,25 @@ class MockLinkedInSyncTests(TestCase):
                 snap = Post.objects.get(linkedin_post_id=p0["id"]).snapshot_items.get()
                 self.assertEqual((snap.impressions, snap.checkpoint), (p0["stats"]["impressionCount"], "7d"))
 
+                # A quick sync: the newest posts and the fresh posts' numbers only; names come from the cache
+                quick = client("mock-page-admin")
+                rq = sync_company(company, quick, now=now, full=False)
+                self.assertFalse({"functions", "seniorities", "industryTaxonomyVersions", "geo", "networkSizes"} & set(quick.by_endpoint))
+                self.assertLessEqual(rq.calls, 6, dict(quick.by_endpoint))
+                again = client("mock-page-admin")
+                sync_company(company, again, now=now)
+                self.assertFalse({"functions", "seniorities", "industryTaxonomyVersions"} & set(again.by_endpoint))  # cached
+                self.assertLess(again.calls, r.calls)
+
+                # Another company tracking the same page never takes these posts over
+                from core.models import Company
+
+                other = make_account(company=Company.objects.create(name="Other Co", slug="other-co"), name="Copy",
+                                     kind="company", linkedin_urn=world["organization"]["urn"])
+                r2 = sync_company(other, client("mock-page-admin"), now=now)
+                self.assertEqual((r2.posts_created, r2.posts_updated), (0, 0))
+                self.assertEqual(Post.objects.filter(account=company).count(), len(world["posts"]))
+
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
             server._cache.update(mtime=None, world=None)

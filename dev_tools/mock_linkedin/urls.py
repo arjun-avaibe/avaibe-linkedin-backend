@@ -5,6 +5,10 @@ from django.urls import path
 from dev_tools.mock_linkedin import server as s
 
 urlpatterns = [
+    path("oauth/v2/authorization", s.authorize),
+    path("oauth/v2/accessToken", s.access_token),
+    path("oauth/v2/introspectToken", s.introspect_token),
+    path("rest/organizationAcls", s.organization_acls),
     path("rest/organizationalEntityShareStatistics", s.share_statistics),
     path("rest/organizationalEntityFollowerStatistics", s.follower_statistics),
     path("rest/organizationPageStatistics", s.page_statistics),

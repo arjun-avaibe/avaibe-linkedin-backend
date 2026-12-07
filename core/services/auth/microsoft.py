@@ -43,7 +43,7 @@ def finish(params: dict) -> tuple[User, str]:
     if params.get("error"):
         raise AuthError("microsoft", params.get("error_description", params["error"])[:300])
     row = AuthFlow.objects.filter(state=params.get("state", "")).first()
-    if row is None or as_utc(row.created_at) < now_utc() - FLOW_TTL:
+    if row is None or row.flow.get("kind") == "linkedin" or as_utc(row.created_at) < now_utc() - FLOW_TTL:
         raise AuthError("expired", "The sign-in took too long. Try again.")
     flow = row.flow
     row.delete()  # single use

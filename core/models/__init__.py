@@ -20,6 +20,7 @@ from core.models.auth_tokens import AuthFlow, AuthSession, Invitation, PasswordR
 from core.models.companies import Company, CompanySetting
 from core.models.knowledge import KnowledgeChunk, KnowledgeSource
 from core.models.leads import Lead
+from core.models.linkedin import LinkedInName, PageConnection, SyncRun
 from core.models.posts import (
     REF_PREFIX,
     Counter,
@@ -35,7 +36,7 @@ from core.models.users import User, UserManager
 
 __all__ = [
     "REF_PREFIX",
-    "AIRun", "Account", "AccountDoc", "AuthFlow", "AuthSession", "Company", "CompanySetting", "Counter", "Invitation", "KnowledgeChunk", "KnowledgeSource", "Lead", "PasswordReset", "RateEvent", "SignupRequest",
-    "PageAudience", "PageDaily", "PlannedPost", "Post", "PostAudience", "RefreshToken", "Snapshot", "SuggestionDecision", "User",
+    "AIRun", "Account", "AccountDoc", "AuthFlow", "AuthSession", "Company", "CompanySetting", "Counter", "Invitation", "KnowledgeChunk", "KnowledgeSource", "Lead", "LinkedInName", "PasswordReset", "RateEvent", "SignupRequest",
+    "PageAudience", "PageConnection", "PageDaily", "PlannedPost", "Post", "PostAudience", "RefreshToken", "Snapshot", "SuggestionDecision", "SyncRun", "User",
     "UserManager", "assign_missing_refs", "next_post_ref",
 ]

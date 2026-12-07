@@ -8,6 +8,7 @@ cleaning rules are in fields.py, and the allowed values themselves in core/const
     companies.py    CompanyIn (sign-up page 2 / "Add company"), CompanyUpdateIn
     team.py         InviteIn
     accounts.py     AccountIn (adding a LinkedIn page)
+    linkedin.py     ChoosePageIn, SyncIn (connecting a page to LinkedIn)
     docs.py         PageChecklist, Competitors (a page's shared documents) and KINDS
     posts.py        PostIn, SnapshotIn, PostAudienceIn (also the CSV import's rows)
     planner.py      PlannedPostIn, PlannedDetails, MarkPostedIn (also the Excel plan import's rows)

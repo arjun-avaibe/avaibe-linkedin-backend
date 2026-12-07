@@ -15,6 +15,7 @@ from core.api.views import (
     imports,
     knowledge,
     leads,
+    linkedin,
     page_audience,
     plan_import,
     planner,
@@ -52,6 +53,13 @@ urlpatterns = [
     path("accounts/<int:account_id>/page-audience", page_audience.page_audience),
     path("accounts/<int:account_id>/page-daily", page_audience.page_daily),
     path("accounts/<int:account_id>/docs/<str:kind>", docs.account_doc),
+    # a page's connection to LinkedIn's API
+    path("accounts/<int:account_id>/linkedin", linkedin.connection),
+    path("accounts/<int:account_id>/linkedin/connect", linkedin.connect),
+    path("accounts/<int:account_id>/linkedin/page", linkedin.choose_page),
+    path("accounts/<int:account_id>/linkedin/sync", linkedin.sync),
+    path("linkedin/usage", linkedin.usage),
+    path("linkedin/callback", linkedin.callback),  # must match the redirect URL on LinkedIn's developer app
     # posts
     path("posts", posts.posts),
     path("posts/<int:post_id>", posts.post_detail),

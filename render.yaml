@@ -50,3 +50,10 @@ services:
         sync: false
       - key: DEFAULT_FROM_EMAIL # e.g. AVAIBE <no-reply@avaibe.com>; must be an address the mail server may send from
         sync: false
+      # Connecting company pages to LinkedIn's API (DEPLOY.md): the developer app's keys, and the key that encrypts tokens
+      - key: LINKEDIN_CLIENT_ID
+        sync: false
+      - key: LINKEDIN_CLIENT_SECRET
+        sync: false
+      - key: TOKEN_ENCRYPTION_KEY
+        sync: false

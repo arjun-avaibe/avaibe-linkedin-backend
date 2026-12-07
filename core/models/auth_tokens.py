@@ -6,7 +6,8 @@
 - Invitation: a one-time sign-up link for a person a company's super admin invited (hash stored, not the link).
 - SignupRequest: a self-service sign-up waiting for its email to be confirmed (hash of the link stored).
 - RateEvent: counted attempts (wrong passwords per email, requests per network), hashed, to slow down guessing.
-- AuthFlow: an in-progress Microsoft sign-in (state, nonce, PKCE verifier), used once by the callback.
+- AuthFlow: an in-progress Microsoft sign-in (state, nonce, PKCE verifier) or LinkedIn page connection, used once by
+  its callback.
 
 Access tokens are signed JWTs (core.services.auth.tokens) and are never stored: they expire after a few minutes,
 and every request also checks that their session is still active.
@@ -137,7 +138,8 @@ class RateEvent(models.Model):
 
 
 class AuthFlow(models.Model):
-    """In-progress Microsoft sign-in (state, nonce, PKCE verifier), consumed once by the callback."""
+    """In-progress Microsoft sign-in (state, nonce, PKCE verifier) or LinkedIn page connection ({"kind": "linkedin"}),
+    consumed once by its callback."""
 
     state = models.CharField(max_length=128, primary_key=True)
     flow = models.JSONField()

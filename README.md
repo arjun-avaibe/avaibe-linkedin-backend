@@ -54,11 +54,17 @@ only) are at http://localhost:5175/admin/.
 | Database screens (/admin) for an existing account | `.\.venv\Scripts\python manage.py grant_staff you@company.com` |
 | Tests (SQLite; never touches your `.env` database) | `.\.venv\Scripts\python manage.py test` |
 | Lint (same as CI) | `.\.venv\Scripts\ruff check .` |
-| Mock LinkedIn API + demo page (development only) | `$env:MOCK_LINKEDIN="1"` before `runserver`, then `manage.py seed_demo_linkedin` |
+| Mock LinkedIn API + demo page (development only) | `$env:MOCK_LINKEDIN="1"` before `runserver`, then `manage.py seed_demo_linkedin`. To try Connect against the mock: `LINKEDIN_AUTH_BASE` = the mock's address, any `LINKEDIN_CLIENT_ID`/`SECRET`, and a `TOKEN_ENCRYPTION_KEY` (see .env.example) |
 
 ## What it does
 
-- **Data:** LinkedIn page exports (content, followers, visitors) and CSV are imported per page. Posts get snapshots at
+- **LinkedIn API:** `python manage.py linkedin_tokens` connects a page with tokens a page admin made in LinkedIn's
+  developer portal (when the person running the app isn't a page admin); otherwise Settings → General → Connect.
+
+- **Data:** a page connected to LinkedIn (Settings → General) syncs its posts, their numbers, page totals per day and
+  demographics from LinkedIn's API every few hours while the app is in use (one full sync a day, quick ones between;
+  Settings → LinkedIn shows the API calls against LinkedIn's daily limits). Pages without a connection import
+  LinkedIn's page exports (content, followers, visitors) or CSV. Posts get snapshots at
   1h, 6h, 24h, 48h and 7d; page totals per day; follower and visitor demographics.
 - **Relevant reach:** target-market, target-industry and decision-maker shares of each post's and the page's audience (shares are
   minimums; dimensions are never added together).

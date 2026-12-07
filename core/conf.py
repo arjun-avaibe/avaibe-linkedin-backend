@@ -17,6 +17,21 @@ LINKEDIN_API_VERSION = os.getenv("LINKEDIN_API_VERSION", "202611")
 # Where the browser is sent after sign-in flows
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
 
+# ---- Connecting a company page to LinkedIn (OAuth on the developer app that has the Community Management API).
+# The redirect URL must be listed on the developer app's Auth tab; it goes through the site's /api proxy.
+# LINKEDIN_AUTH_BASE is LinkedIn's sign-in site, or the mock's in development.
+LINKEDIN_AUTH_BASE = os.getenv("LINKEDIN_AUTH_BASE", "https://www.linkedin.com")
+LINKEDIN_REDIRECT_URI = os.getenv("LINKEDIN_REDIRECT_URI", f"{FRONTEND_URL}/api/linkedin/callback")
+
+
+def linkedin_settings() -> tuple[str, str, str]:
+    """(client id, client secret, token encryption key). Read live so tests can switch them."""
+    return os.getenv("LINKEDIN_CLIENT_ID", ""), os.getenv("LINKEDIN_CLIENT_SECRET", ""), os.getenv("TOKEN_ENCRYPTION_KEY", "")
+
+
+def linkedin_configured() -> bool:
+    return all(linkedin_settings())
+
 UPLOAD_DIR = BASE_DIR / "uploads"
 
 # ---- Microsoft sign-in (Entra ID): offered on the sign-in page once MS_TENANT_ID, MS_CLIENT_ID and MS_CLIENT_SECRET
