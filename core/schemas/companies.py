@@ -5,18 +5,18 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from core.constants.markets import MAX_TARGET_COUNTRIES, MAX_TARGET_INDUSTRIES
-from core.schemas.fields import URL_PATTERN, clean_linkedin_company_url, one_line
+from core.schemas.fields import URL_PATTERN, LinkedInCompanyUrl, one_line
 
 CompanyName = Annotated[str, Field(min_length=2, max_length=200), AfterValidator(one_line)]
 
 
 class CompanyIn(BaseModel):
-    """linkedin_url: its LinkedIn company page, which becomes the company's first tracked page.
+    """linkedin_url: its LinkedIn company page (required), which becomes the company's first tracked page.
     target_countries / target_industries: optional start of the market profile (Settings -> Market), checked there."""
 
     model_config = ConfigDict(extra="forbid")
     name: CompanyName
-    linkedin_url: Annotated[str | None, Field(default=None, max_length=300), AfterValidator(clean_linkedin_company_url)]
+    linkedin_url: LinkedInCompanyUrl
     website: str | None = Field(default=None, max_length=300, pattern=URL_PATTERN)
     country: str = Field(default="AE", pattern=r"^[A-Z]{2}$")
     industry: str | None = Field(default=None, max_length=120)
@@ -34,3 +34,12 @@ class CompanyUpdateIn(BaseModel):
     country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
     industry: str | None = Field(default=None, max_length=120)
     default_account_id: int | None = None
+
+
+class DeleteCompanyIn(BaseModel):
+    """Deleting the company (super admin): the current password (Microsoft-only accounts: the email) and the company's
+    name."""
+
+    model_config = ConfigDict(extra="forbid")
+    password: str = Field(min_length=1, max_length=320)
+    company_name: str = Field(min_length=1, max_length=200)

@@ -132,6 +132,10 @@ system: a migration or a command.
   it: its accounts and everything under them, knowledge, settings, invitations and uploaded post images. The other
   members are taken out of the company and signed out. Confirmed with the password and, for the super admin, the
   company's name.
+- **Delete company** (Settings → General, super admin): the same as above, but the super admin keeps their account,
+  signed in without a company, and can add a new one or accept an invitation. Same confirmation.
+- **Remove page** (Settings → General): one page and everything under it, its leads included. A company
+  keeps at least one page, and every page has its LinkedIn link (each page once per company).
 - Removing an admin takes them out of the company (`company_id` becomes null) and signs them out; their account and
   everything they created stay.
 - A company created before sign-up existed (e.g. AVAIBE's imported data) gets its first super admin with
@@ -265,6 +269,7 @@ development only (`DEBUG` on and no mail server), the reset and confirmation lin
 | `POST /api/auth/refresh` | refresh cookie | New access and refresh tokens |
 | `POST /api/auth/logout` | signed in | Ends this session |
 | `POST /api/auth/password` | signed in | Change (or first set) your password |
+| `POST /api/company/delete` | super admin | Delete the company and all its data, keeping your own account (password and the company's name). Its other members keep their accounts without a company and are signed out |
 | `POST /api/auth/account/delete` | signed in | Delete your own account (password; a super admin also types the company name). A super admin's company is deleted with all its data; its other members keep their accounts without a company |
 | `GET /api/auth/sessions` | signed in | Your signed-in devices |
 | `DELETE /api/auth/sessions/<id>`, `POST /api/auth/sessions/sign-out-others` | signed in | Sign out one other device, or all others |
@@ -277,14 +282,15 @@ development only (`DEBUG` on and no mail server), the reset and confirmation lin
 | `POST /api/auth/invitations/<id>/accept` | signed in, no company | Join the company that invited your email (as an admin) |
 | `GET /api/auth/microsoft`, `GET /api/auth/callback` | anyone | Microsoft sign-in (also accepts a pending invitation) |
 | `GET /api/company` | signed in | Your company's details, including `super_admin_id` (404 without a company) |
-| `POST /api/company` | signed in, no company | Add your company (name, LinkedIn company page, website, industry, country): you become its super admin. The LinkedIn page, when given, becomes its first tracked page and the one the app opens on |
+| `POST /api/company` | signed in, no company | Add your company (name, LinkedIn company page, website, industry, country): you become its super admin. The LinkedIn page (required) becomes its first tracked page and the one the app opens on |
 | `PUT /api/company` | super admin | Change the company's name, website, country, industry, and the page the app opens on (`default_account_id`, a company page of this company) |
 | `GET /api/team` | signed in | `company_id`, `super_admin_id`, `admin_ids`, members (invitations: super admin only) |
 | `POST /api/team` | super admin | Invite an admin (`{"email": ...}`) |
 | `DELETE /api/team/<id>` | super admin | Take an admin out of the company (not yourself); their account stays |
 | `POST /api/team/<id>/transfer-ownership` | super admin | Make that admin the super admin; you become an admin |
 | `DELETE /api/team/invitations/<id>`, `POST /api/team/invitations/<id>/renew` | super admin | Revoke an invitation, or regenerate its link |
-| `POST /api/accounts` | super admin | Add a LinkedIn company page |
+| `PUT /api/accounts/<id>`, `DELETE /api/accounts/<id>` | super admin | Change a page's name and LinkedIn link; remove a page with its posts, numbers, leads, publishing queue and LinkedIn connection. The last page can't be removed |
+| `POST /api/accounts` | super admin | Add a LinkedIn company page: its name and LinkedIn link (required; a company page, not a personal profile; each page once per company) |
 | `GET /api/accounts/<id>/linkedin` | signed in | The page's LinkedIn connection and sync status (never the tokens) |
 | `POST /api/accounts/<id>/linkedin/connect`, `POST .../linkedin/page`, `DELETE /api/accounts/<id>/linkedin` | super admin | Connect the page to LinkedIn (returns LinkedIn's sign-in address), choose which of the member's pages it is, disconnect |
 | `POST /api/accounts/<id>/linkedin/sync` | signed in | Sync the page's data now (`only_if_due`: only if the last attempt is over 6 hours old) |

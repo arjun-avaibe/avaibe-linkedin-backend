@@ -10,7 +10,8 @@ from core.api.params import parse
 from core.auth.permissions import require_superadmin
 from core.common.timeutil import as_utc
 from core.models import Company, User
-from core.schemas.companies import CompanyIn, CompanyUpdateIn
+from core.schemas.companies import CompanyIn, CompanyUpdateIn, DeleteCompanyIn
+from core.services.auth import account_deletion
 from core.services.auth import companies as company_service
 
 
@@ -46,3 +47,10 @@ def my_company(request):
         company_service.update(c, body.model_dump(exclude_unset=True), request.user.id)
         c = Company.objects.select_related("created_by", "updated_by").get(id=c.id)
     return Response(company_out(c))
+
+
+@api_view(["POST"])
+def delete_company(request):
+    """The super admin deletes the company and everything in it, and keeps their own account."""
+    body = parse(DeleteCompanyIn, request.data)
+    return Response(account_deletion.delete_company(request.user.id, body.password, body.company_name))

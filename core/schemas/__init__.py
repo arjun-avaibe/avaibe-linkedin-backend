@@ -5,9 +5,9 @@ cleaning rules are in fields.py, and the allowed values themselves in core/const
                     email / phone / LinkedIn-link cleaning rules
     signin.py       LoginIn, PasswordChangeIn, PasswordResetRequestIn, PasswordResetIn, DeleteAccountIn
     signup.py       PersonalDetails, RegisterIn (sign-up page 1), SignupIn (by invitation), TokenIn (email confirmation)
-    companies.py    CompanyIn (sign-up page 2 / "Add company"), CompanyUpdateIn
+    companies.py    CompanyIn (sign-up page 2 / "Add company"), CompanyUpdateIn, DeleteCompanyIn
     team.py         InviteIn
-    accounts.py     AccountIn (adding a LinkedIn page)
+    accounts.py     AccountIn (adding a LinkedIn page), AccountEditIn (changing one)
     linkedin.py     ChoosePageIn, SyncIn (connecting a page to LinkedIn)
     docs.py         PageChecklist, Competitors (a page's shared documents) and KINDS
     posts.py        PostIn, SnapshotIn, PostAudienceIn (also the CSV import's rows)

@@ -73,7 +73,7 @@ class RolesAndSecurityTests(AuthTestCase):
 
     def test_super_admin_only_actions_are_refused_for_admins(self):
         a = self.as_user(self.admin)
-        self.assertEqual(a.post("/api/accounts", {"name": "Second page", "kind": "company"}, format="json").status_code, 403)
+        self.assertEqual(a.post("/api/accounts", {"name": "Second page", "kind": "company", "linkedin_url": "second-page"}, format="json").status_code, 403)
         self.assertEqual(a.put("/api/settings/brand", {}, format="json").status_code, 403)
         self.assertEqual(a.put("/api/company", {"name": "Renamed"}, format="json").status_code, 403)
         self.assertEqual(a.put("/api/company", {"default_account_id": self.acc.id}, format="json").status_code, 403)
@@ -84,9 +84,15 @@ class RolesAndSecurityTests(AuthTestCase):
         # The super admin can do the setup
         o = self.as_user(self.owner)
         self.assertEqual(o.put("/api/company", {"name": "AVAIBE Technologies"}, format="json").status_code, 200)
-        page = o.post("/api/accounts", {"name": "Second page", "kind": "company"}, format="json").json()
+        self.assertEqual(o.post("/api/accounts", {"name": "Second page", "kind": "company"}, format="json").status_code, 422)  # needs its link
+        bad = o.post("/api/accounts", {"name": "Second page", "linkedin_url": "https://www.linkedin.com/in/sara"}, format="json")
+        self.assertEqual(bad.status_code, 422)  # a personal profile, not a company page
+        page = o.post("/api/accounts", {"name": "Second page", "kind": "company", "linkedin_url": "linkedin.com/company/second-page"}, format="json").json()
         self.assertEqual(Account.objects.get(id=page["id"]).company_id, self.company.id)
-        self.assertEqual(o.post("/api/accounts", {"name": "Founder", "kind": "founder"}, format="json").status_code, 422)  # company pages only
+        self.assertEqual(page["linkedin_url"], "https://www.linkedin.com/company/second-page/")
+        again = o.post("/api/accounts", {"name": "Same page", "linkedin_url": "second-page"}, format="json")
+        self.assertEqual(again.status_code, 409)  # each page once per company
+        self.assertEqual(o.post("/api/accounts", {"name": "Founder", "kind": "founder", "linkedin_url": "founder"}, format="json").status_code, 422)  # company pages only
 
     def test_nobody_gets_in_without_signing_in(self):
         self.assertEqual(APIClient().get("/api/accounts").status_code, 401)
@@ -157,7 +163,7 @@ class SetupDetailTests(AuthTestCase):
     def test_company_names_can_repeat(self):
         u = User.objects.create_user("x@other.test", PASSWORD)
         c = sign_in(APIClient(), u)
-        self.assertEqual(c.post("/api/company", {"name": "AVAIBE"}, format="json").status_code, 201)
+        self.assertEqual(c.post("/api/company", {"name": "AVAIBE", "linkedin_url": "avaibe-two"}, format="json").status_code, 201)
         self.assertEqual(Company.objects.filter(name__iexact="avaibe").count(), 2)
 
     def test_no_company_means_no_page_to_open(self):

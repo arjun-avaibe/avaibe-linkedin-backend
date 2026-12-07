@@ -1,4 +1,4 @@
-"""Deleting your own account (and, for the owner, the company)."""
+"""Deleting your own account (and, for the owner, the company), the company alone, or one page."""
 
 
 
@@ -82,3 +82,71 @@ class DeleteAccountTests(AuthTestCase):
         c, _ = self.login("owner@avaibe.com", PASSWORD)
         self.assertEqual(c.post("/api/auth/account/delete", {"password": PASSWORD, "company_name": "AVAIBE"}, format="json").status_code, 200)
         self.assertEqual([f for f in files if (UPLOAD_DIR / f).exists()], [])
+
+
+class DeleteCompanyTests(AuthTestCase):
+    """Settings → General → Delete company: the owner removes the company and keeps their own account."""
+
+    def test_owner_deletes_the_company_and_stays_signed_in(self):
+        from core.models import Post
+
+        Post.objects.create(account=self.acc, caption="Gone", format="text", published_at=now_utc())
+        other = Company.objects.create(name="Elsewhere", slug="elsewhere")
+        other_acc = Account.objects.create(name="Other page", kind="company", company=other)
+        colleague = self.as_user(self.admin2)
+        self.assertEqual(colleague.post("/api/company/delete", {"password": PASSWORD, "company_name": "AVAIBE"}, format="json").status_code, 403)
+
+        c, _ = self.login("owner@avaibe.com", PASSWORD)
+        self.assertEqual(c.post("/api/company/delete", {"password": PASSWORD, "company_name": "Avaibe Ltd"}, format="json").status_code, 400)
+        self.assertEqual(c.post("/api/company/delete", {"password": "wrong-pass-1", "company_name": "AVAIBE"}, format="json").status_code, 400)
+        r = c.post("/api/company/delete", {"password": PASSWORD, "company_name": "avaibe"}, format="json")
+        self.assertEqual((r.status_code, r.json()["company_deleted"]), (200, "AVAIBE"))
+
+        self.assertFalse(Company.objects.filter(id=self.company.id).exists())
+        self.assertFalse(Post.objects.filter(caption="Gone").exists())
+        # The owner keeps their account, still signed in, without a company; colleagues are signed out
+        self.assertEqual(User.objects.get(email="owner@avaibe.com").company_id, None)
+        self.assertEqual(c.get("/api/auth/me").json()["user"]["role"], None)
+        self.assertEqual(colleague.get("/api/accounts").status_code, 401)
+        self.assertTrue(Account.objects.filter(id=other_acc.id).exists())
+        # ...and can add a new company
+        r = c.post("/api/company", {"name": "Fresh Start", "linkedin_url": "fresh-start"}, format="json")
+        self.assertEqual(r.status_code, 201)
+
+
+class PageEditAndRemoveTests(AuthTestCase):
+    """Settings → General → a page's More menu: Edit page, Remove page."""
+
+    def test_edit_a_page_link(self):
+        Account.objects.filter(id=self.acc.id).update(linkedin_url=None)
+        second = Account.objects.create(name="Second", kind="company", company=self.company, linkedin_url="https://www.linkedin.com/company/second/")
+        o = self.as_user(self.owner)
+        self.assertEqual(self.as_user(self.admin).put(f"/api/accounts/{self.acc.id}", {"name": "AVAIBE", "linkedin_url": "avaibe"}, format="json").status_code, 403)
+        self.assertEqual(o.put(f"/api/accounts/{self.acc.id}", {"name": "AVAIBE"}, format="json").status_code, 422)  # link required
+        self.assertEqual(o.put(f"/api/accounts/{self.acc.id}", {"name": "AVAIBE", "linkedin_url": "second"}, format="json").status_code, 409)
+        r = o.put(f"/api/accounts/{self.acc.id}", {"name": "AVAIBE Co", "linkedin_url": "linkedin.com/company/avaibe"}, format="json")
+        self.assertEqual((r.status_code, r.json()["name"], r.json()["linkedin_url"]), (200, "AVAIBE Co", "https://www.linkedin.com/company/avaibe/"))
+        # Keeping its own link is fine
+        self.assertEqual(o.put(f"/api/accounts/{second.id}", {"name": "Second page", "linkedin_url": "second"}, format="json").status_code, 200)
+        other = Account.objects.create(name="Other", kind="company", company=Company.objects.create(name="Elsewhere", slug="elsewhere"))
+        self.assertEqual(o.put(f"/api/accounts/{other.id}", {"name": "Mine now", "linkedin_url": "x"}, format="json").status_code, 404)
+
+    def test_remove_a_page_but_never_the_last(self):
+        from core.models import Post
+
+        second = Account.objects.create(name="Second", kind="company", company=self.company, linkedin_url="https://www.linkedin.com/company/second/")
+        Company.objects.filter(id=self.company.id).update(default_account=second)
+        Post.objects.create(account=second, caption="Gone with the page", format="text", published_at=now_utc())
+        o = self.as_user(self.owner)
+        self.assertEqual(self.as_user(self.admin).delete(f"/api/accounts/{second.id}").status_code, 403)
+        self.assertEqual(o.delete(f"/api/accounts/{second.id}").status_code, 204)
+        self.assertFalse(Account.objects.filter(id=second.id).exists())
+        self.assertFalse(Post.objects.filter(caption="Gone with the page").exists())
+        left = list(Account.objects.filter(company=self.company).order_by("id").values_list("id", flat=True))
+        self.assertEqual(Company.objects.get(id=self.company.id).default_account_id, left[0])  # opens on another page
+        # Remove pages down to the last one, which stays
+        for page_id in left[:-1]:
+            self.assertEqual(o.delete(f"/api/accounts/{page_id}").status_code, 204)
+        r = o.delete(f"/api/accounts/{left[-1]}")
+        self.assertEqual(r.status_code, 409)
+        self.assertTrue(Account.objects.filter(id=left[-1]).exists())

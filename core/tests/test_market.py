@@ -86,16 +86,16 @@ class MarketAtSignUpTests(TestCase):
         self.c = sign_in(APIClient(), self.user)
 
     def test_targets_are_optional_when_adding_the_company(self):
-        r = self.c.post("/api/company", {"name": "Plain Co", "country": "GB"}, format="json")
+        r = self.c.post("/api/company", {"name": "Plain Co", "linkedin_url": "plain-co", "country": "GB"}, format="json")
         self.assertEqual(r.status_code, 201)
         self.assertEqual(market.profile(Company.objects.get(name="Plain Co").id)["target_countries"], ["GB"])
 
     def test_targets_given_start_the_profile(self):
-        bad = self.c.post("/api/company", {"name": "Gulf Schools", "target_countries": ["XX"]}, format="json")
+        bad = self.c.post("/api/company", {"name": "Gulf Schools", "linkedin_url": "gulf-schools", "target_countries": ["XX"]}, format="json")
         self.assertEqual(bad.status_code, 400)
         self.assertFalse(Company.objects.filter(name="Gulf Schools").exists())  # nothing half-made
 
-        r = self.c.post("/api/company", {"name": "Gulf Schools", "country": "AE", "target_countries": ["AE", "OM"], "target_industries": ["education"]}, format="json")
+        r = self.c.post("/api/company", {"name": "Gulf Schools", "linkedin_url": "gulf-schools", "country": "AE", "target_countries": ["AE", "OM"], "target_industries": ["education"]}, format="json")
         self.assertEqual(r.status_code, 201)
         p = market.profile(Company.objects.get(name="Gulf Schools").id)
         self.assertEqual((p["target_countries"], p["target_industries"]), (["AE", "OM"], ["education"]))

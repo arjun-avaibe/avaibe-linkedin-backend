@@ -73,6 +73,18 @@ def clean_linkedin_company_url(v: str | None) -> str | None:
     return f"https://www.linkedin.com/company/{name}/"
 
 
+def required_linkedin_company_url(v: str) -> str:
+    """As clean_linkedin_company_url, but the link must be given: every tracked page has one."""
+    url = clean_linkedin_company_url(v)
+    if url is None:
+        raise ValueError("Enter the page’s LinkedIn link, for example linkedin.com/company/your-company")
+    return url
+
+
+# A LinkedIn company page link that must be given (a missing one gets the same message as an empty one)
+LinkedInCompanyUrl = Annotated[str, Field(default="", max_length=300, validate_default=True), AfterValidator(required_linkedin_company_url)]
+
+
 def one_line(v: str) -> str:
     """Spaces collapsed, ends trimmed: "  Sara   Khan " -> "Sara Khan"."""
     return " ".join(v.split())

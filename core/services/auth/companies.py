@@ -31,17 +31,17 @@ def create(data: dict, actor_id: int | None) -> Company:
 
 def create_for(user: User, data: dict) -> Company:
     """A person without a company adds theirs (sign-up page 2, or "Add company" in the app): they become its super
-    admin. One company per person. data["linkedin_url"], when given, becomes the company's first tracked LinkedIn
-    page (and the page the app opens on). data["target_countries"] / ["target_industries"], when given, start the
+    admin. One company per person. data["linkedin_url"] becomes the company's first tracked LinkedIn page (and the
+    page the app opens on). data["target_countries"] / ["target_industries"], when given, start the
     company's market profile; both are optional and can be set later in Settings -> Market."""
-    linkedin_url = data.pop("linkedin_url", None)
+    linkedin_url = data.pop("linkedin_url")
     market = {k: v for k in ("target_countries", "target_industries") if (v := data.pop(k, None))}
     with transaction.atomic():
         user = User.objects.select_for_update().get(id=user.id)
         if user.company_id:
             raise AuthError("has_company", "You already belong to a company", status=409)
         c = create(data, user.id)
-        page = Account.objects.create(name=c.name, kind="company", linkedin_url=linkedin_url, company=c) if linkedin_url else None
+        page = Account.objects.create(name=c.name, kind="company", linkedin_url=linkedin_url, company=c)
         Company.objects.filter(id=c.id).update(super_admin_id=user.id, default_account=page)
         user.company = c
         stamp(user, user.id)
@@ -68,3 +68,26 @@ def update(c: Company, data: dict, actor_id: int | None) -> Company:
     stamp(c, actor_id)
     c.save()
     return c
+
+
+def _check_link_free(company_id: int, url: str, except_id: int | None = None) -> None:
+    """Each LinkedIn page once per company: its link is the page's identity."""
+    if Account.objects.filter(company_id=company_id, linkedin_url=url).exclude(id=except_id).exists():
+        raise AuthError("page_exists", "That LinkedIn page is already added.", status=409)
+
+
+def add_page(company_id: int, data: dict) -> Account:
+    """A LinkedIn page the company starts tracking."""
+    _check_link_free(company_id, data["linkedin_url"])
+    return Account.objects.create(**data, company_id=company_id)
+
+
+def edit_page(company_id: int, account_id: int, data: dict) -> Account:
+    """A page's name and LinkedIn link."""
+    page = Account.objects.filter(company_id=company_id, id=account_id, kind__in=SHOWN_KINDS).first()
+    if page is None:
+        raise AuthError("not_found", "Page not found.", status=404)
+    _check_link_free(company_id, data["linkedin_url"], page.id)
+    page.name, page.linkedin_url = data["name"], data["linkedin_url"]
+    page.save(update_fields=["name", "linkedin_url"])
+    return page

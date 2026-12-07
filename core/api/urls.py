@@ -48,8 +48,10 @@ urlpatterns = [
     path("auth/callback", auth.callback),  # must match the redirect URI registered with Microsoft
     # the signed-in person's own company
     path("company", companies.my_company),
+    path("company/delete", companies.delete_company),
     # accounts
     path("accounts", accounts.accounts),
+    path("accounts/<int:account_id>", accounts.account),
     path("accounts/<int:account_id>/page-audience", page_audience.page_audience),
     path("accounts/<int:account_id>/page-daily", page_audience.page_daily),
     path("accounts/<int:account_id>/docs/<str:kind>", docs.account_doc),

@@ -83,19 +83,20 @@ class SelfSignupTests(AuthTestCase):
 
     def test_adding_the_company_later_makes_them_its_super_admin(self):
         c, user = self.signed_up()
-        r = c.post("/api/company", {"name": "New School", "industry": "Education"}, format="json")
+        r = c.post("/api/company", {"name": "New School", "linkedin_url": "new-school", "industry": "Education"}, format="json")
         self.assertEqual(r.status_code, 201)
         company = Company.objects.get(name="New School")
         self.assertEqual((company.super_admin_id, company.created_by_id), (user.id, user.id))
         me = c.get("/api/auth/me").json()["user"]
         self.assertEqual((me["role"], me["company"]["name"]), ("superadmin", "New School"))
         self.assertEqual(c.get("/api/team").json()["super_admin_id"], user.id)
-        self.assertEqual(c.post("/api/company", {"name": "Second Co"}, format="json").status_code, 409)  # one per person
+        self.assertEqual(c.post("/api/company", {"name": "Second Co", "linkedin_url": "second-co"}, format="json").status_code, 409)  # one per person
 
     def test_linkedin_page_given_with_the_company_becomes_its_first_page(self):
         c, _ = self.signed_up()
         bad = c.post("/api/company", {"name": "New School", "linkedin_url": "https://www.linkedin.com/in/sara"}, format="json")
         self.assertEqual(bad.status_code, 422)  # a personal profile, not a company page
+        self.assertEqual(c.post("/api/company", {"name": "New School"}, format="json").status_code, 422)  # the page is required
         r = c.post("/api/company", {"name": "New School", "linkedin_url": "linkedin.com/company/new-school", "country": "SA"}, format="json")
         self.assertEqual(r.status_code, 201)
         pages = c.get("/api/accounts").json()
