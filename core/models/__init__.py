@@ -31,12 +31,12 @@ from core.models.posts import (
     next_post_ref,
 )
 from core.models.publishing import PlannedPost
-from core.models.suggestions import SuggestionDecision
+from core.models.suggestions import SuggestionDecision, SuggestionRecord
 from core.models.users import User, UserManager
 
 __all__ = [
     "REF_PREFIX",
     "AIRun", "Account", "AccountDoc", "AuthFlow", "AuthSession", "Company", "CompanySetting", "Counter", "Invitation", "KnowledgeChunk", "KnowledgeSource", "Lead", "LinkedInName", "PasswordReset", "RateEvent", "SignupRequest",
-    "PageAudience", "PageConnection", "PageDaily", "PlannedPost", "Post", "PostAudience", "RefreshToken", "Snapshot", "SuggestionDecision", "SyncRun", "User",
+    "PageAudience", "PageConnection", "PageDaily", "PlannedPost", "Post", "PostAudience", "RefreshToken", "Snapshot", "SuggestionDecision", "SuggestionRecord", "SyncRun", "User",
     "UserManager", "assign_missing_refs", "next_post_ref",
 ]

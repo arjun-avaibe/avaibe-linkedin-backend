@@ -51,6 +51,7 @@ users ─┬─< auth_sessions ─< auth_refresh_tokens
        ├─< auth_password_resets
        └── created_by / updated_by <── users, companies, company_settings, knowledge_sources
            updated_by <── account_docs;  created_by <── ai_runs;  decided_by <── suggestion_decisions
+           decided_by / verdict_by <── suggestion_records
            invited_by / accepted_user_id <── auth_invitations
 ```
 

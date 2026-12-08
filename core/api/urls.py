@@ -72,6 +72,8 @@ urlpatterns = [
     path("analytics/suggestions", analytics.suggestions),
     path("analytics/similar-posts", analytics.similar_posts),
     path("suggestions/decisions", decisions.decisions),
+    path("suggestions/records", decisions.records),
+    path("suggestions/records/<int:record_id>", decisions.record),
     path("analytics/due-snapshots", analytics.due_snapshots),
     # Claude
     path("ai/ideas", ai.ideas),

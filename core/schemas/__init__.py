@@ -15,6 +15,6 @@ cleaning rules are in fields.py, and the allowed values themselves in core/const
     leads.py        LeadIn
     knowledge.py    KnowledgeIn
     analytics.py    SimilarIn
-    decisions.py    DecisionIn
+    decisions.py    DecisionIn, VerdictIn
     ai.py           GenerateIn, TrendsIn, PostAssistIn, PostChatIn, ComparePostsIn
 """

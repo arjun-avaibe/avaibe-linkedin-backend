@@ -124,7 +124,7 @@ class SuggestionDecisionTests(TestCase):
         with as_owner():
             self.assertEqual(self._put("rule:tag-imported", "doing").status_code, 422)  # no "In progress" any more
             self.assertEqual(self._put("rule:tag-imported", "later").status_code, 200)
-            self.assertEqual(self._put("rule:tag-imported", "done").json()["status"], "done")  # same row updated
+            self.assertEqual(self._put("rule:tag-imported", "implemented").json()["status"], "implemented")  # same row updated
             self.assertEqual(SuggestionDecision.objects.count(), 1)
             self.assertEqual(self._put(idea, "later").status_code, 200)
             keys = {d["key"] for d in self.client.get(f"/api/suggestions/decisions?account_id={self.acc.id}").json()}
@@ -139,9 +139,9 @@ class SuggestionDecisionTests(TestCase):
 
             # Page set-up and lead suggestions (built in the app) carry a second ":" in their ids
             for key in ("rule:page:tagline", "rule:page:logo_banner", "rule:lead:start", "rule:lead:reply:1x9k2", "rule:lead:topic:3abq0:5"):
-                self.assertEqual(self._put(key, "done").status_code, 200, key)
-            self.assertEqual(self._put("bad key!", "done").status_code, 422)
-            self.assertEqual(self._put("rule:lead:topic:School ERP:5", "done").status_code, 422)  # spaces: refused
+                self.assertEqual(self._put(key, "implemented").status_code, 200, key)
+            self.assertEqual(self._put("bad key!", "implemented").status_code, 422)
+            self.assertEqual(self._put("rule:lead:topic:School ERP:5", "implemented").status_code, 422)  # spaces: refused
             self.assertEqual(self._put("rule:x", "maybe").status_code, 422)
 
 class SimilarPostsTests(TestCase):
@@ -252,15 +252,15 @@ class DecisionTidyTests(TestCase):
         new_run = AIRun.objects.create(account=acc, kind="ideas", model="m")
         now = now_utc()
         keep = [
-            SuggestionDecision.objects.create(account=acc, key="rule:a", status="done"),
-            SuggestionDecision.objects.create(account=acc, key="rule:b", status="dismissed"),
+            SuggestionDecision.objects.create(account=acc, key="rule:a", status="implemented"),
+            SuggestionDecision.objects.create(account=acc, key="rule:b", status="not_implemented"),
             SuggestionDecision.objects.create(account=acc, key="rule:c", status="later", until=now + timedelta(days=3)),
-            SuggestionDecision.objects.create(account=acc, key=f"ai:{new_run.id}:0", status="done"),
+            SuggestionDecision.objects.create(account=acc, key=f"ai:{new_run.id}:0", status="implemented"),
         ]
         gone = [
             SuggestionDecision.objects.create(account=acc, key="rule:d", status="later", until=now - timedelta(days=1)),
-            SuggestionDecision.objects.create(account=acc, key="rule:e", status="done"),
-            SuggestionDecision.objects.create(account=acc, key=f"ai:{old_run.id}:0", status="dismissed"),
+            SuggestionDecision.objects.create(account=acc, key="rule:e", status="implemented"),
+            SuggestionDecision.objects.create(account=acc, key=f"ai:{old_run.id}:0", status="not_implemented"),
         ]
         SuggestionDecision.objects.filter(id=gone[1].id).update(updated_at=now - timedelta(days=suggestion_decisions.DONE_DAYS + 1))
         self.assertEqual(suggestion_decisions.tidy(acc.id), 3)

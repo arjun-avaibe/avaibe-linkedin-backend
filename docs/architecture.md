@@ -57,7 +57,10 @@ core/
     settings_store.py       Settings edited on the Settings page, per company (audience, performance, brand, market)
     market.py               A company's market profile, resolved: target countries, industries and cities, time zone,
                             currency, work days, posting hours. Saved values win; empty ones come from the presets
-    suggestion_decisions.py
+    suggestion_decisions.py The team's current decision per suggestion (Implemented / Later / Not implemented), tidied so
+                            suggestions can come back
+    suggestion_tracking.py  The lasting record of implemented / not-implemented suggestions: the page's numbers 30 days
+                            before and after, and the team's verdict (worked / no change / didn't work)
     topics.py               Tags imported posts with a topic, industry and CTA from the caption, using the company's
                             own topics (market profile)
   schemas/<area>.py         What data is accepted (Pydantic): request bodies, and rows of imported files. One file per

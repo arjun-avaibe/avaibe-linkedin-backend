@@ -1,9 +1,10 @@
-"""Keeping the team's suggestion decisions (Done / Later / Dismiss) from piling up.
+"""Keeping the team's suggestion decisions (Implemented / Later / Not implemented) from piling up. The lasting record
+of what was decided is kept separately (core/services/suggestion_tracking.py).
 
 - Later: hides a suggestion for a week; afterwards the row is removed and the suggestion shows again.
-- Done: kept DONE_DAYS. After that the row goes, so if the problem still exists the suggestion comes back
+- Implemented: kept DONE_DAYS. After that the row goes, so if the problem still exists the suggestion comes back
   (e.g. "Post on the page this week" weeks later). If it was really fixed, the rule no longer fires anyway.
-- Dismissed: kept DISMISSED_DAYS, then the suggestion may be offered again.
+- Not implemented: kept DISMISSED_DAYS, then the suggestion may be offered again.
 - Claude ideas and brand trends: only the latest run is shown, so decisions on older runs are removed.
 """
 
@@ -25,8 +26,8 @@ def tidy(account_id: int) -> int:
     """Remove decisions that no longer do anything for this account. Returns how many rows were removed."""
     now = now_utc()
     qs = SuggestionDecision.objects.filter(account_id=account_id)
-    stale = Q(status="later", until__lte=now) | Q(status="done", updated_at__lt=now - timedelta(days=DONE_DAYS))
-    stale |= Q(status="dismissed", updated_at__lt=now - timedelta(days=DISMISSED_DAYS))
+    stale = Q(status="later", until__lte=now) | Q(status="implemented", updated_at__lt=now - timedelta(days=DONE_DAYS))
+    stale |= Q(status="not_implemented", updated_at__lt=now - timedelta(days=DISMISSED_DAYS))
     removed, _ = qs.filter(stale).delete()
 
     latest = {

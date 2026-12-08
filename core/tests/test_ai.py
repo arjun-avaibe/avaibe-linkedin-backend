@@ -273,5 +273,5 @@ class BrandTrendsTests(TestCase):
             latest = self.client.get(f"/api/ai/trends?account_id={self.acc.id}").json()["latest"]
             self.assertEqual(latest["id"], r.json()["id"])
             # trend ideas can be marked Done / Later / Dismiss like other suggestions
-            d = self.client.put("/api/suggestions/decisions", {"account_id": self.acc.id, "key": f"trend:{latest['id']}:0", "status": "done"}, format="json")
+            d = self.client.put("/api/suggestions/decisions", {"account_id": self.acc.id, "key": f"trend:{latest['id']}:0", "status": "implemented"}, format="json")
             self.assertEqual(d.status_code, 200)

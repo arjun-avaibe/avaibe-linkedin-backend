@@ -16,7 +16,7 @@ from core.constants.leads import LEAD_SOURCES, LEAD_STAGES
 from core.constants.people import GENDERS, NAME_MAX_LENGTH, PASSWORD_MAX_LENGTH
 from core.constants.posts import AUDIENCE_DIMENSIONS, CHECKPOINT_HOURS, FORMATS, GOALS
 from core.constants.publishing import CAROUSEL_THEMES, PLANNED_FORMATS, POLL_DURATIONS
-from core.constants.suggestions import DECISION_STATUSES
+from core.constants.suggestions import DECISION_STATUSES, VERDICTS
 
 # ---- allowed values (Literal[...] of a constant list: the API accepts exactly the values in core/constants)
 Format = Literal[tuple(FORMATS)]  # type: ignore[valid-type]
@@ -33,6 +33,7 @@ AnalysePart = Literal[tuple(ANALYSE_PARTS)]  # type: ignore[valid-type]
 Gender = Literal[tuple(GENDERS)]  # type: ignore[valid-type]
 AccountKind = Literal[SHOWN_KINDS]  # type: ignore[valid-type]  # only company pages can be added
 DecisionStatus = Literal[tuple(DECISION_STATUSES)]  # type: ignore[valid-type]
+Verdict = Literal[tuple(VERDICTS)]  # type: ignore[valid-type]
 
 URL_PATTERN = r"^https?://\S+$"
 
