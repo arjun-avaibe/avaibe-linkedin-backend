@@ -18,7 +18,7 @@ from core.constants.linkedin import MANUAL, POLL_DURATION_API, POST_SCOPE, PUBLI
 from core.integrations.linkedin.community_api import LinkedInAPI, LinkedInAPIError
 from core.models import PageConnection, PlannedPost, Post
 from core.services import linkedin_usage
-from core.services.linkedin_connection import LinkedInError, api_for
+from core.services.linkedin_connection import VERSION_RETIRED, LinkedInError, api_for, version_retired
 from core.services.planner import EDITABLE, PlannerError, record_published
 
 log = logging.getLogger(__name__)
@@ -85,6 +85,8 @@ def _content(api: LinkedInAPI, p: PlannedPost, org: str) -> dict | None:
 def _refused(e: LinkedInAPIError) -> str:
     """LinkedIn's refusal as a message for the team."""
     said = e.body.get("message", "") if isinstance(e.body, dict) else ""
+    if version_retired(e):
+        return VERSION_RETIRED
     if e.status == 401:
         return "The LinkedIn connection has expired. Connect the page again (Settings → General)."
     if e.status == 403:

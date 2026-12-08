@@ -9,8 +9,8 @@ from django.conf import settings
 BASE_DIR: Path = settings.BASE_DIR
 
 # ---- LinkedIn's API (Community Management API: company page analytics). LINKEDIN_API_BASE is the real API by
-# default, or the local mock (dev_tools/mock_linkedin) in development. Versions (YYYYMM) are retired after about a
-# year; bump it if LinkedIn rejects it.
+# default, or the local mock (dev_tools/mock_linkedin) in development. Versions (YYYYMM) are retired about a year after
+# release: how to move to a newer one is in docs/linkedin-api-versions.md (a test fails when this one gets old).
 LINKEDIN_API_BASE = os.getenv("LINKEDIN_API_BASE", "https://api.linkedin.com")
 LINKEDIN_API_VERSION = os.getenv("LINKEDIN_API_VERSION", "202611")
 

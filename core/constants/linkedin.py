@@ -15,6 +15,12 @@ POLL_DURATION_API = {"1d": "ONE_DAY", "3d": "THREE_DAYS", "1w": "SEVEN_DAYS", "2
 # Page roles whose holders may read the page's statistics through the API
 READ_ROLES = ("ADMINISTRATOR", "ANALYST", "CONTENT_ADMINISTRATOR", "CURATOR")
 
+# LinkedIn's API versions (YYYYMM, LINKEDIN_API_VERSION in core/conf.py) are supported for at least a year after
+# release, then refused with HTTP 426. The build fails once the app's version is this many months old, so it is moved
+# to a newer one in time (docs/linkedin-api-versions.md).
+VERSION_RETIRED_STATUS = 426
+VERSION_UPDATE_MONTHS = 10
+
 # A connection attempt must come back from LinkedIn within this time
 CONNECT_TTL = timedelta(minutes=10)
 

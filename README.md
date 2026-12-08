@@ -14,6 +14,7 @@ target market, decision-makers, target industries; set per company in Settings â
 
 **Before changing anything, read [CLAUDE.md](CLAUDE.md) (the rules) and [docs/architecture.md](docs/architecture.md)
 (where code goes).** Sign-in, roles and the auth tables: [docs/auth.md](docs/auth.md). Hosting: [DEPLOY.md](DEPLOY.md).
+LinkedIn API versions: [docs/linkedin-api-versions.md](docs/linkedin-api-versions.md).
 
 ## Run it on the laptop (Windows)
 

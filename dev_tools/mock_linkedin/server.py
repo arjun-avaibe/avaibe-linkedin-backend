@@ -69,6 +69,16 @@ def error(status: int, code: str, message: str, service: int = 100) -> JsonRespo
     return JsonResponse({"status": status, "serviceErrorCode": service, "code": code, "message": message}, status=status)
 
 
+def retired(version: str) -> bool:
+    """LinkedIn retires a version about a year after its release month."""
+    today = datetime.now(timezone.utc).date()
+    try:
+        year, month = int(version[:4]), int(version[4:6])
+    except ValueError:
+        return True
+    return (today.year - year) * 12 + today.month - month > 12
+
+
 def guard(request):
     """Token + version header, like LinkedIn. Returns (caller, error_response)."""
     auth = request.headers.get("Authorization", "")
@@ -76,8 +86,11 @@ def guard(request):
     caller = TOKENS.get(token)
     if not caller:
         return None, error(401, "INVALID_ACCESS_TOKEN", "Invalid access token", 65600)
-    if not request.headers.get("Linkedin-Version"):
+    version = request.headers.get("Linkedin-Version", "")
+    if not version:
         return None, error(400, "VERSION_MISSING", "A version must be present. Please specify a version by adding the LinkedIn-Version header.")
+    if retired(version):
+        return None, error(426, "NONEXISTENT_VERSION", f"Requested version {version} is not active")
     day = datetime.now(timezone.utc).date().isoformat()
     key = (day, token)
     _usage[key] = _usage.get(key, 0) + 1

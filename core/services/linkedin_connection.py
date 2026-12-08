@@ -20,7 +20,7 @@ from django.db import close_old_connections, transaction
 
 from core.common.crypto import TokenKeyError, decrypt, encrypt
 from core.common.timeutil import as_utc, now_utc
-from core.conf import linkedin_configured
+from core.conf import LINKEDIN_API_VERSION, linkedin_configured
 from core.constants.linkedin import (
     AUTO,
     CONNECT,
@@ -36,6 +36,7 @@ from core.constants.linkedin import (
     SYNC_OK,
     SYNC_RUNNING,
     SYNC_STALE,
+    VERSION_RETIRED_STATUS,
 )
 from core.integrations.linkedin import oauth
 from core.integrations.linkedin.community_api import LinkedInAPI, LinkedInAPIError
@@ -46,6 +47,17 @@ from core.services.linkedin_sync import sync_company
 log = logging.getLogger(__name__)
 
 ORG_PREFIX = "urn:li:organization:"
+
+# LinkedIn retired the API version the app sends (docs/linkedin-api-versions.md)
+VERSION_RETIRED = "LinkedIn no longer accepts the API version this app uses. The app needs an update; until then it can't reach LinkedIn."
+
+
+def version_retired(e: LinkedInAPIError) -> bool:
+    """True when LinkedIn refused the call because the app's API version is retired; logged loudly for the team."""
+    if e.status != VERSION_RETIRED_STATUS:
+        return False
+    log.error("LinkedIn refused API version %s (426): move to a newer version (docs/linkedin-api-versions.md)", LINKEDIN_API_VERSION)
+    return True
 
 
 class LinkedInError(Exception):
@@ -140,6 +152,8 @@ def connect_with_tokens(account: Account, tokens: dict, user_id: int | None) -> 
         pages = readable_pages(api)
     except LinkedInAPIError as e:
         linkedin_usage.end(run, api, f"LinkedIn API {e.status}")
+        if version_retired(e):
+            raise LinkedInError("linkedin", VERSION_RETIRED) from e
         raise LinkedInError("linkedin", f"LinkedIn didn't list the pages you manage ({e.status}).") from e
     finally:
         api.close()
@@ -292,6 +306,8 @@ def _in_thread(conn_id: int, trigger: str) -> None:
 
 
 def _failure(e: LinkedInAPIError) -> str:
+    if version_retired(e):
+        return VERSION_RETIRED
     if e.status == 401:
         return "LinkedIn no longer accepts the connection. Connect the page again."
     if e.status == 403:
