@@ -41,6 +41,8 @@ core/
     ai/                     Claude features: ideas, trends, post assistant, chat, compare, usage, shared context
     imports/                LinkedIn export files, CSV import, Excel plan import
     planner.py              The publishing queue: approve, withdraw, files, Mark as posted
+    linkedin_publish.py     Post now: posts a planned text / image / link / poll post on the company page through
+                            LinkedIn's Posts API and tracks it in Data
     leads.py                Leads: qualification and the rules for saving one
     calendar.py             Content calendar (posts, planned posts and timing advice for a date range)
     calendar_data.py        Calendar dates per country: public holidays from the `holidays` library, plus the app's
@@ -132,8 +134,10 @@ These were decided by the product owner. Changing one is a product decision, not
   `core/constants/accounts.py`); rows made earlier are kept but never shown, analysed or reachable through the API.
 - **Two roles per company:** one super admin (`companies.super_admin_id`, shown as "Owner") and any number of admins.
   In code the role is always called `superadmin`; "Owner" is only the label on screen.
-- **No profile publishing (tested).** Posts are approved in the app, posted on LinkedIn by hand, then marked as
-  posted. Posting to a company page needs LinkedIn's Community Management API and gets built when it is approved.
+- **No profile publishing (tested).** Company pages only: since 2026-12-08 the app posts text, image, link and poll
+  posts on a connected page (Post now, `linkedin_publish.py`, LinkedIn permission `w_organization_social`); carousels
+  and videos are posted on LinkedIn by hand, then marked as posted. No scheduled auto-posting: the host has no
+  scheduler.
 - **People's data is not copied around.** Who did something is a link to the person (`users.id`, `SET_NULL`), never a
   copied email. Emails and addresses used for limits are stored only as keyed hashes (`RateEvent`). A name is stored
   once (`first_name` + `last_name`). Confirmed sign-ups keep no personal details.

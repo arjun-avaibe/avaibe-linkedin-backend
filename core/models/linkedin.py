@@ -23,6 +23,8 @@ class PageConnection(models.Model):
     last_synced_at = models.DateTimeField(null=True, blank=True)
     sync_error = models.CharField(max_length=300, blank=True, default="")
     sync_summary = models.JSONField(default=dict, blank=True)
+    # What LinkedIn allowed when the page was connected (space-separated scopes); posting needs w_organization_social
+    scopes = models.CharField(max_length=300, blank=True, default="")
     # The last full sync (once per UTC day); the syncs in between are quick
     last_full_sync_at = models.DateTimeField(null=True, blank=True)
 
@@ -35,7 +37,7 @@ class SyncRun(models.Model):
     how many calls it makes against LinkedIn's daily limits (Settings -> LinkedIn), since LinkedIn doesn't report them."""
 
     account = models.ForeignKey("core.Account", on_delete=models.CASCADE, related_name="linkedin_runs")
-    kind = models.CharField(max_length=10)  # full | quick | connect
+    kind = models.CharField(max_length=10)  # full | quick | connect | publish
     trigger = models.CharField(max_length=10)  # auto | manual (Sync now, the command) | connect
     status = models.CharField(max_length=10)  # running | ok | failed
     started_at = models.DateTimeField(db_index=True)

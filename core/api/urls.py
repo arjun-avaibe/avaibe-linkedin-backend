@@ -103,6 +103,7 @@ urlpatterns = [
     path("planner/<int:planned_id>/image", planner.planned_image),
     path("planner/<int:planned_id>/media", planner.planned_media),
     path("planner/<int:planned_id>/mark-posted", planner.mark_posted),
+    path("planner/<int:planned_id>/publish", planner.publish),
     path("planner/<int:planned_id>/approve", planner.approve),
     path("planner/<int:planned_id>/unapprove", planner.unapprove),
     # settings and team

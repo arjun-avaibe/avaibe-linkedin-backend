@@ -1,4 +1,5 @@
-"""The publishing queue: posts planned in the app, approved, posted on LinkedIn by hand, then marked as posted.
+"""The publishing queue: posts planned in the app, approved, then posted: by the app (Post now, see
+linkedin_publish.py) or on LinkedIn by hand and marked as posted.
 
     draft -> approved -> published
     Any change to an approved post (text, schedule, files) sends it back to draft: it needs approval again.
@@ -19,6 +20,7 @@ from core.constants.publishing import PLANNED_FORMATS
 from core.models import PlannedPost, Post
 
 EDITABLE = {"draft", "approved"}
+HAND_NOTE = "Posted by hand from the app's publishing queue"
 IMAGE_RULE = ({"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif"}, 10 * 1024 * 1024, "a JPG, PNG or GIF image up to 10 MB")
 # Files kept for review before posting by hand: format -> (allowed types, max size, label)
 MEDIA_RULES = {
@@ -149,7 +151,8 @@ def unapprove(p: PlannedPost) -> PlannedPost:
 
 
 def mark_posted(p: PlannedPost, post_url: str) -> PlannedPost:
-    """The approved post is on LinkedIn: record it, and start tracking it with the right format and the same ID."""
+    """The approved post is on LinkedIn (posted by hand): record it, and start tracking it with the right format and
+    the same ID."""
     if p.status != "approved":
         raise PlannerError("Approve the post before marking it as posted")
     m = re.search(r"activity[:-](\d{10,})", post_url)
@@ -157,15 +160,21 @@ def mark_posted(p: PlannedPost, post_url: str) -> PlannedPost:
         raise PlannerError("Enter the LinkedIn post URL", status=400)
     activity = m.group(1)
     url = f"https://www.linkedin.com/feed/update/urn:li:activity:{activity}"
-    published: datetime = now_utc()
     # The same post may already be tracked (e.g. from a LinkedIn export): link it instead of adding it twice
     post = Post.objects.filter(post_url=url).first() or Post.objects.filter(account_id=p.account_id, linkedin_post_id=activity).first()
+    return record_published(p, post, url, activity, f"urn:li:activity:{activity}", HAND_NOTE)
+
+
+def record_published(p: PlannedPost, post: Post | None, url: str, post_id: str, urn: str, note: str) -> PlannedPost:
+    """The planned post is live on LinkedIn: track it in Data under the draft's own ID (or link the post already
+    tracked), and close the planned post."""
+    published: datetime = now_utc()
     if post is None:
         post = Post.objects.create(
             ref=p.ref,  # same ID as the draft
             account_id=p.account_id,
             post_url=url,
-            linkedin_post_id=activity,
+            linkedin_post_id=post_id,
             author=p.account.name,
             published_at=published,
             format=PLANNED_FORMATS[p.format],
@@ -176,7 +185,7 @@ def mark_posted(p: PlannedPost, post_url: str) -> PlannedPost:
             cta=p.cta,
             hashtags=normalise_hashtags(re.findall(r"#(\w+)", p.caption)),
             caption=p.caption,
-            notes="Posted by hand from the app's publishing queue",
+            notes=note,
         )
     elif post.account_id != p.account_id:
         raise PlannerError("This LinkedIn post is already tracked under another account")
@@ -186,7 +195,7 @@ def mark_posted(p: PlannedPost, post_url: str) -> PlannedPost:
         post.save(update_fields=["ref"])
     p.status = "published"
     p.published_at = post.published_at or published
-    p.linkedin_urn = f"urn:li:activity:{activity}"
+    p.linkedin_urn = urn
     p.post = post
     p.save()
     return p

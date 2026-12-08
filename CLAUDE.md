@@ -26,8 +26,10 @@ Ask the product owner before touching any of these:
 
 - **Company pages only.** No founder or personal profiles in features, endpoints or screens (`SHOWN_KINDS`).
 - **Two roles:** one super admin per company ("Owner" on screen, `superadmin` in code) and admins. No other roles.
-- **No publishing to LinkedIn from the app** until the Community Management API is approved. Posts are approved,
-  posted by hand, and marked as posted. Profile publishing was removed for good (**tested**).
+- **Posting to LinkedIn: company pages only, Post now only.** Since 2026-12-08 (asked for by the product owner) the
+  app posts text, image, link and poll posts on a connected company page (`linkedin_publish.py`); carousels and
+  videos are posted by hand and marked as posted. No scheduled auto-posting (the host has no scheduler). Profile
+  publishing was removed for good (**tested**).
 - **No fake sign-in, demo login or sample-data mode.**
 - **Personal data:** link to people by `users.id`, never copy emails or names into other tables; hash emails and IP
   addresses used for limits; never log personal data, tokens or keys.

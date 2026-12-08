@@ -53,16 +53,30 @@ class LinkedInAPI:
         self.failed = 0  # other errors
         self.http = httpx.Client(timeout=timeout)
 
+    def _headers(self) -> dict:
+        return {"Authorization": f"Bearer {self.token}", "Linkedin-Version": self.version, "X-Restli-Protocol-Version": "2.0.0"}
+
     def get(self, path: str, query: str = "") -> dict:
         """path like '/rest/posts' (already encoded segments); query already in Rest.li form."""
         url = f"{self.base}{path}" + (f"?{query}" if query else "")
         self.calls += 1
         self.by_endpoint[endpoint_of(path)] += 1
-        r = self.http.get(url, headers={
-            "Authorization": f"Bearer {self.token}",
-            "Linkedin-Version": self.version,
-            "X-Restli-Protocol-Version": "2.0.0",
-        })
+        return self._answer(self.http.get(url, headers=self._headers()))[0]
+
+    def post(self, path: str, body: dict, query: str = "") -> tuple[dict, str]:
+        """A JSON POST (creating a post, starting an upload). Returns (body, the created entity's id from x-restli-id)."""
+        url = f"{self.base}{path}" + (f"?{query}" if query else "")
+        self.calls += 1
+        self.by_endpoint[endpoint_of(path)] += 1
+        return self._answer(self.http.post(url, json=body, headers=self._headers()))
+
+    def upload(self, url: str, data: bytes) -> None:
+        """Send a file's bytes to the upload URL LinkedIn gave (images)."""
+        self.calls += 1
+        self.by_endpoint["upload"] += 1
+        self._answer(self.http.put(url, content=data, headers={"Authorization": f"Bearer {self.token}"}))
+
+    def _answer(self, r: httpx.Response) -> tuple[dict, str]:
         try:
             body = r.json()
         except ValueError:
@@ -73,7 +87,7 @@ class LinkedInAPI:
             self.failed += 1
         if r.status_code >= 400:
             raise LinkedInAPIError(r.status_code, body)
-        return body
+        return (body if isinstance(body, dict) else {}), r.headers.get("x-restli-id", "")
 
     def all_pages(self, path: str, query: str, count: int = 100) -> list[dict]:
         out, start = [], 0

@@ -131,7 +131,7 @@ def access_token(request):
     elif not (f.get("grant_type") == "refresh_token" and f.get("refresh_token") == "mock-refresh-page-admin"):
         return JsonResponse({"error": "invalid_grant", "error_description": "The code or refresh token is invalid"}, status=400)
     return JsonResponse({"access_token": "mock-page-admin", "expires_in": 5_184_000, "refresh_token": "mock-refresh-page-admin",
-                         "refresh_token_expires_in": 31_536_000, "scope": "r_organization_social,rw_organization_admin"})
+                         "refresh_token_expires_in": 31_536_000, "scope": "r_organization_social,rw_organization_admin,w_organization_social"})
 
 
 @csrf_exempt
@@ -144,7 +144,7 @@ def introspect_token(request):
     if not known:
         return JsonResponse({"active": False, "status": "revoked"})
     return JsonResponse({"active": True, "status": "active", "client_id": f["client_id"], "auth_type": "3L",
-                         "scope": "r_organization_social,rw_organization_admin",
+                         "scope": "r_organization_social,rw_organization_admin,w_organization_social",
                          "expires_at": now + (31_536_000 if "refresh" in f["token"] else 5_184_000)})
 
 
@@ -384,11 +384,14 @@ def _post_out(p: dict) -> dict:
     return out
 
 
+@csrf_exempt
 def posts(request):
     caller, err = guard(request)
     if err:
         return err
     w = world()
+    if request.method == "POST":
+        return create_post(request, caller, w)
     if request.GET.get("q") != "author":
         return error(400, "INVALID_PARAM", "Unsupported finder")
     author = request.GET.get("author", "")
@@ -415,6 +418,45 @@ def post_detail(request, urn: str):
     if member is None and caller["role"] != "admin":
         return error(403, "ACCESS_DENIED", "Not enough permissions to access this post")
     return JsonResponse(_post_out(p))
+
+
+_created: list[dict] = []  # posts made through the mock (Post now), kept in memory only
+
+
+def create_post(request, caller, w):
+    """POST /rest/posts as LinkedIn answers it: 201 with the new post's id in x-restli-id. Only a page admin with a
+    posting token (the mock's admin token) may post as the page."""
+    body = json.loads(request.body or b"{}")
+    if not is_admin_of(caller, body.get("author", ""), w):
+        return error(403, "ACCESS_DENIED", "Not enough permissions to create a post as this organization")
+    for field in ("author", "commentary", "visibility", "distribution", "lifecycleState"):
+        if field not in body:
+            return error(422, "FIELD_MISSING", f"/{field} is required")
+    urn = f"urn:li:share:{7300000000000000000 + len(_created) + 1}"
+    _created.append({"id": urn, **body})
+    r = JsonResponse({}, status=201)
+    r["x-restli-id"] = urn
+    return r
+
+
+@csrf_exempt
+def images(request):
+    """POST /rest/images?action=initializeUpload → an upload URL and the image's urn."""
+    caller, err = guard(request)
+    if err:
+        return err
+    if request.method != "POST" or request.GET.get("action") != "initializeUpload":
+        return error(400, "INVALID_PARAM", "Unsupported action")
+    n = len(_created) + 1
+    return JsonResponse({"value": {"uploadUrlExpiresAt": now_ms(world()) + 86_400_000,
+                                   "uploadUrl": request.build_absolute_uri(f"/mock-linkedin/_upload/{n}"),
+                                   "image": f"urn:li:image:MOCK{n}"}})
+
+
+@csrf_exempt
+def upload(request, n: str):
+    """The upload URL: takes the file's bytes."""
+    return JsonResponse({}, status=201) if request.method == "PUT" and request.body else error(400, "EMPTY", "No file")
 
 
 # ---------------------------------------------------------------- comments, reactions, social metadata

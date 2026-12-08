@@ -1,5 +1,5 @@
-"""Publishing queue: draft -> approved -> published. Posts go on LinkedIn by hand, then are marked as posted.
-The rules are in core/services/planner.py."""
+"""Publishing queue: draft -> approved -> published. Posts go on LinkedIn through the app (Post now: text, image, link,
+poll) or by hand, then marked as posted. The rules are in core/services/planner.py and linkedin_publish.py."""
 
 from typing import Any
 
@@ -14,7 +14,7 @@ from core.common.timeutil import as_utc, slot_label, to_local
 from core.conf import UPLOAD_DIR
 from core.models import PlannedPost
 from core.schemas.planner import MarkPostedIn, PlannedPostIn
-from core.services import planner
+from core.services import linkedin_publish, planner
 from core.services.planner import PlannerError
 
 
@@ -123,6 +123,12 @@ def mark_posted(request, planned_id: int):
     """After an approved post was put on LinkedIn by hand: record it, and start tracking it."""
     p = _get(planned_id, request.user)
     return _do(planner.mark_posted, p, parse(MarkPostedIn, request.data).post_url)
+
+
+@api_view(["POST"])
+def publish(request, planned_id: int):
+    """Post now: the app posts the draft or approved post on the company page, then tracks it in Data."""
+    return _do(linkedin_publish.publish, _get(planned_id, request.user))
 
 
 @api_view(["POST"])

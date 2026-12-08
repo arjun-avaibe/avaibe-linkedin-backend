@@ -43,7 +43,8 @@ class FakeLinkedIn:
             if form["grant_type"] == "authorization_code" and form.get("code") != "good-code":
                 return httpx.Response(400, json={"error": "invalid_grant", "error_description": "bad code"})
             return httpx.Response(200, json={"access_token": f"token-{len(self.token_requests)}", "expires_in": 5184000,
-                                             "refresh_token": "refresh-1", "refresh_token_expires_in": 31536000})
+                                             "refresh_token": "refresh-1", "refresh_token_expires_in": 31536000,
+                                             "scope": "r_organization_social,rw_organization_admin,w_organization_social"})
         if path.endswith("/oauth/v2/introspectToken"):
             token = parse_qs(request.content.decode())["token"][0]
             if not token.startswith("generated-"):
@@ -108,7 +109,7 @@ class PageConnectionTests(TestCase):
         self.assertEqual(r.status_code, 200, r.content)
         url = urlparse(r.json()["url"])
         q = parse_qs(url.query)
-        self.assertEqual(q["scope"], ["r_organization_social rw_organization_admin"])
+        self.assertEqual(q["scope"], ["r_organization_social rw_organization_admin w_organization_social"])
         back = {"state": q["state"][0], "code": code, **extra}
         with self.captureOnCommitCallbacks(execute=True):
             r = APIClient().get("/api/linkedin/callback", back)  # no sign-in needed: the state proves who started
@@ -130,6 +131,7 @@ class PageConnectionTests(TestCase):
         self.assertEqual((status["connected"], status["sync_status"], status["sync_summary"]["posts_created"]), (True, SYNC_OK, 2))
         self.assertNotIn("token-1", json.dumps(status))  # no token reaches the browser
         self.assertFalse(AuthFlow.objects.exists())  # the attempt is used once
+        self.assertTrue(status["can_post"])  # LinkedIn allowed posting as the page
 
     def test_several_pages_are_chosen_from(self):
         self.fake.pages = [ORG, OTHER]

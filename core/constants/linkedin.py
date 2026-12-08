@@ -2,9 +2,15 @@
 
 from datetime import timedelta
 
-# What the app asks LinkedIn for: read the page's posts and their numbers, and read the page's statistics and which
-# pages the person manages. Nothing that posts, and nothing about members.
-SCOPES = ("r_organization_social", "rw_organization_admin")
+# What the app asks LinkedIn for: read the page's posts and their numbers, read the page's statistics and which pages
+# the person manages, and post as the page (Post now). Nothing about members.
+POST_SCOPE = "w_organization_social"
+SCOPES = ("r_organization_social", "rw_organization_admin", POST_SCOPE)
+
+# Formats the app can post itself (Post now). Carousels and videos are still posted by hand, then marked as posted.
+PUBLISH_FORMATS = ("text", "image", "article", "poll")
+# The queue's poll lengths, as LinkedIn names them
+POLL_DURATION_API = {"1d": "ONE_DAY", "3d": "THREE_DAYS", "1w": "SEVEN_DAYS", "2w": "FOURTEEN_DAYS"}
 
 # Page roles whose holders may read the page's statistics through the API
 READ_ROLES = ("ADMINISTRATOR", "ANALYST", "CONTENT_ADMINISTRATOR", "CURATOR")
@@ -28,7 +34,7 @@ SYNC_RUNNING, SYNC_OK, SYNC_FAILED = "running", "ok", "failed"
 # limits are on the developer app's Analytics tab, and the API doesn't report what is left).
 # A full sync (all posts' numbers, daily page totals, demographics) runs once per UTC day; the others are quick: the
 # newest posts and the numbers of posts younger than FRESH_DAYS.
-FULL, QUICK, CONNECT = "full", "quick", "connect"
+FULL, QUICK, CONNECT, PUBLISH = "full", "quick", "connect", "publish"
 FRESH_DAYS = 8
 QUICK_POSTS = 20  # newest posts a quick sync lists (one call)
 # A full sync stops listing older posts past this age once the page's history is stored (LinkedIn has no numbers for

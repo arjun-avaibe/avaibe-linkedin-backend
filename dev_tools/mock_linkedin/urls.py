@@ -17,6 +17,8 @@ urlpatterns = [
     path("rest/organizations/<str:org_id>", s.organizations),
     path("rest/organizationsLookup", s.organizations_lookup),
     path("rest/posts", s.posts),
+    path("rest/images", s.images),
+    path("_upload/<str:n>", s.upload),
     path("rest/posts/<path:urn>", s.post_detail),
     path("rest/socialActions/<path:urn>/comments", s.comments),
     path("rest/reactions/<path:entity>", s.reactions),

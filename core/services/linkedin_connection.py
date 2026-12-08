@@ -27,6 +27,7 @@ from core.constants.linkedin import (
     CONNECT_TTL,
     FULL,
     MANUAL,
+    POST_SCOPE,
     QUICK,
     READ_ROLES,
     REFRESH_BEFORE,
@@ -80,6 +81,8 @@ def _expiry(seconds) -> datetime | None:
 def _store_tokens(conn: PageConnection, tokens: dict) -> None:
     conn.access_token_enc = encrypt(tokens["access_token"])
     conn.expires_at = _expiry(tokens.get("expires_in")) or now_utc() + timedelta(days=60)
+    if tokens.get("scope"):
+        conn.scopes = " ".join(tokens["scope"].replace(",", " ").split())[:300]
     if tokens.get("refresh_token"):
         conn.refresh_token_enc = encrypt(tokens["refresh_token"])
         conn.refresh_expires_at = _expiry(tokens.get("refresh_token_expires_in"))
@@ -212,6 +215,8 @@ def status(account: Account) -> dict:
         "last_synced_at": as_utc(conn.last_synced_at).isoformat() if conn.last_synced_at else None,
         "sync_error": "The last sync was interrupted. Try again." if stopped else conn.sync_error,
         "sync_summary": conn.sync_summary,
+        # Post now needs LinkedIn's posting permission, given when the page is connected (again)
+        "can_post": POST_SCOPE in conn.scopes.split(),
     }
 
 
@@ -231,7 +236,7 @@ def api_for(conn: PageConnection) -> LinkedInAPI:
                 log.warning("LinkedIn token refresh failed for account %s: %s", conn.account_id, e.code)
             else:
                 _store_tokens(conn, tokens)
-                conn.save(update_fields=["access_token_enc", "expires_at", "refresh_token_enc", "refresh_expires_at"])
+                conn.save(update_fields=["access_token_enc", "expires_at", "refresh_token_enc", "refresh_expires_at", "scopes"])
         if as_utc(conn.expires_at) <= now:
             raise LinkedInError("reconnect", "The LinkedIn connection has expired. Connect the page again.")
         return LinkedInAPI(decrypt(conn.access_token_enc))
