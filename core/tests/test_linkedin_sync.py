@@ -70,6 +70,9 @@ class MockLinkedInSyncTests(TestCase):
                 self.assertEqual(PageDaily.objects.filter(account=company).count(), 365)
                 self.assertEqual(PageAudience.objects.filter(account=company, audience="followers").first().total, 4060)
                 self.assertTrue(PageAudience.objects.filter(account=company, value__contains="United Arab Emirates").exists())
+                # Exact follower and visitor counts per country, next to LinkedIn's top places
+                for audience in ("followers", "visitors"):
+                    self.assertTrue(PageAudience.objects.filter(account=company, audience=audience, dimension="country").exists())
                 # Per-post lifetime numbers match what the dummy data says
                 p0 = world["posts"][0]
                 snap = Post.objects.get(linkedin_post_id=p0["id"]).snapshot_items.get()

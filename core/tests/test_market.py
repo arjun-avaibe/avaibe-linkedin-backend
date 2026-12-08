@@ -253,6 +253,18 @@ class SeveralCountriesTests(TestCase):
         # Khobar is inside Saudi Arabia (counted whole); the typed-in "fujairah region" adds once
         self.assertAlmostEqual(self.share(rows, target_cities=["al khobar area", "fujairah region"]), 0.12)
 
+    def test_exact_country_counts_win(self):
+        """With LinkedIn's per-country counts (API sync), the share is their sum; the top-places list is not added."""
+        from core.services.analytics.segments import target_share
+
+        settings_store.save("market", {"target_countries": ["AE", "SA"]}, self.co.id)
+        market.use_company(self.co.id)
+        rows = [
+            ("country", "United Arab Emirates", 0.30), ("country", "Saudi Arabia", 0.08), ("country", "India", 0.40),
+            ("location", "Dubai, United Arab Emirates", 0.20), ("location", "Riyadh, Saudi Arabia", 0.05),
+        ]
+        self.assertAlmostEqual(target_share(rows), 0.38)
+
     def test_profile_maps_cities_to_countries(self):
         settings_store.save("market", {"target_countries": ["AE", "SA"]}, self.co.id)
         cc = market.profile(self.co.id)["city_countries"]

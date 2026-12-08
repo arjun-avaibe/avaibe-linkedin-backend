@@ -38,8 +38,14 @@ def target_share(rows: list[tuple[str, str, float]]) -> float | None:
 
     For each target country: a country-level entry ("Saudi Arabia" alone) already includes its cities, so it is used
     alone; without one, its places are added up ("Riyadh, Saudi Arabia", or "Riyadh" alone for a known city). Places
-    matching the company's own extra cities count once, unless their country was already counted whole."""
+    matching the company's own extra cities count once, unless their country was already counted whole.
+
+    When LinkedIn's exact per-country counts are there (dimension "country", from the API sync), they are used instead:
+    every country is listed, so the share is exact, not a lower bound."""
     p = market.profile()
+    countries = {v.strip().lower(): s for d, v, s in rows if d == "country"}
+    if countries:
+        return min(1.0, sum(countries.get(n.lower(), 0.0) for n in p["target_country_names"]))
     loc = [(v.strip().lower(), s) for d, v, s in rows if d == "location"]
     if not loc:
         return None

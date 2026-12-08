@@ -327,12 +327,13 @@ def sync_company(account: Account, api: LinkedInAPI, now: datetime | None = None
             PageDaily.objects.update_or_create(account=account, date=d, defaults=vals)
     res.days = len(days)
 
-    # 5. Followers and visitors by country, job function, seniority, industry, company size (as of today)
+    # 5. Followers and visitors by country (exact), place (top 100), job function, seniority, industry, company size (as of today)
     names = Names(api, now)
     total = api.get(f"/rest/networkSizes/{enc(org)}", "edgeType=COMPANY_FOLLOWED_BY_MEMBER")["firstDegreeSize"]
     fol = api.get("/rest/organizationalEntityFollowerStatistics", f"q=organizationalEntity&organizationalEntity={enc(org)}")["elements"][0]
     vis = api.get("/rest/organizationPageStatistics", f"q=organization&organization={enc(org)}")["elements"][0]
-    geo = names.geos([e["geo"] for e in fol.get("followerCountsByGeo", []) + vis.get("pageStatisticsByGeo", [])])
+    geo = names.geos([e["geo"] for e in fol.get("followerCountsByGeo", []) + vis.get("pageStatisticsByGeo", [])
+                      + fol.get("followerCountsByGeoCountry", []) + vis.get("pageStatisticsByGeoCountry", [])])
 
     def fcount(e):
         return e["followerCounts"]["organicFollowerCount"]  # LinkedIn puts organic + paid in this field
@@ -341,14 +342,16 @@ def sync_company(account: Account, api: LinkedInAPI, now: datetime | None = None
         return e["pageStatistics"]["views"]["allPageViews"]["pageViews"]
 
     follower_rows = (
-        [("location", geo[e["geo"]], fcount(e)) for e in fol.get("followerCountsByGeo", [])]
+        [("country", geo[e["geo"]], fcount(e)) for e in fol.get("followerCountsByGeoCountry", [])]
+        + [("location", geo[e["geo"]], fcount(e)) for e in fol.get("followerCountsByGeo", [])]
         + [("job_function", names.function(e["function"]), fcount(e)) for e in fol.get("followerCountsByFunction", [])]
         + [("seniority", names.seniority(e["seniority"]), fcount(e)) for e in fol.get("followerCountsBySeniority", [])]
         + [("industry", names.industry(e["industry"]), fcount(e)) for e in fol.get("followerCountsByIndustry", [])]
         + [("company_size", STAFF_LABELS.get(e["staffCountRange"], e["staffCountRange"]), fcount(e)) for e in fol.get("followerCountsByStaffCountRange", [])]
     )
     visitor_rows = (
-        [("location", geo[e["geo"]], vcount(e)) for e in vis.get("pageStatisticsByGeo", [])]
+        [("country", geo[e["geo"]], vcount(e)) for e in vis.get("pageStatisticsByGeoCountry", [])]
+        + [("location", geo[e["geo"]], vcount(e)) for e in vis.get("pageStatisticsByGeo", [])]
         + [("job_function", names.function(e["function"]), vcount(e)) for e in vis.get("pageStatisticsByFunction", [])]
         + [("seniority", names.seniority(e["seniority"]), vcount(e)) for e in vis.get("pageStatisticsBySeniority", [])]
         + [("industry", names.industry(e["industryV2"]), vcount(e)) for e in vis.get("pageStatisticsByIndustryV2", [])]
