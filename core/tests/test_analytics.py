@@ -145,7 +145,8 @@ class SuggestionDecisionTests(TestCase):
             self.assertEqual(self._put("rule:x", "maybe").status_code, 422)
 
 class SimilarPostsTests(TestCase):
-    """Ideas are compared with past posts on the same topic, most-alike first, against the account's typical post."""
+    """Ideas are compared with past posts on the same topic, most-alike first, against the account's typical post
+    (only once 3 posts with numbers exist)."""
 
     def test_same_topic_and_verdict(self):
         from datetime import datetime, timedelta, timezone
@@ -156,9 +157,12 @@ class SimilarPostsTests(TestCase):
         rows = [
             ("AVAIBE Tech Debate", "Tech Debate: Team A vs Team B on AI coding tools", 400),
             ("AVAIBE Tech Debate", "Our latest debate brought two teams together", 300),
+            ("AVAIBE Tech Debate", "Recap of the night: thanks to everyone who joined us, the speakers and the hosts", 350),
             ("Education & LMS", "Is your school LMS slowing teachers down?", 60),
             ("Education & LMS", "How UAE schools choose an LMS", 80),
+            ("Education & LMS", "Three LMS questions to ask", 70),
             ("ERP & CRM", "ERP for UAE trading firms", 150),
+            ("ERP & CRM", "Closing the books faster", 160),
         ]
         for i, (topic, cap, imp) in enumerate(rows):
             p = Post.objects.create(account=acc, published_at=base + timedelta(days=i), format="image", topic=topic, caption=cap)
@@ -168,14 +172,16 @@ class SimilarPostsTests(TestCase):
             {"key": "debate", "text": "Turn the Tech Debate into a UAE business debate between two teams"},
             {"key": "school", "text": "School leaders series", "topic": "Education & LMS"},
             {"key": "none", "text": "Ask founders to share posts"},
+            {"key": "erp", "text": "ERP series", "topic": "ERP & CRM"},
         ]
         with as_owner(avaibe):
             r = client.post("/api/analytics/similar-posts", {"account_id": acc.id, "queries": q}, format="json")
         self.assertEqual(r.status_code, 200, r.content)
         res = r.json()["results"]
-        self.assertEqual((res["debate"]["topic"], res["debate"]["count"], res["debate"]["verdict"]), ("AVAIBE Tech Debate", 2, "above"))
+        self.assertEqual((res["debate"]["topic"], res["debate"]["count"], res["debate"]["verdict"]), ("AVAIBE Tech Debate", 3, "above"))
         self.assertEqual(res["debate"]["posts"][0]["impressions"], 400)  # "Team A vs Team B" shares more words
-        self.assertEqual((res["school"]["count"], res["school"]["verdict"]), (2, "below"))
+        self.assertEqual((res["school"]["count"], res["school"]["verdict"]), (3, "below"))
+        self.assertEqual((res["erp"]["count"], res["erp"]["verdict"]), (2, None))  # too few posts to call it
 
 class TimingModelTests(TestCase):
     """The posting-time model finds effects that are really there, and doesn't invent ones that aren't."""
@@ -265,3 +271,47 @@ class DecisionTidyTests(TestCase):
         SuggestionDecision.objects.filter(id=gone[1].id).update(updated_at=now - timedelta(days=suggestion_decisions.DONE_DAYS + 1))
         self.assertEqual(suggestion_decisions.tidy(acc.id), 3)
         self.assertEqual(set(SuggestionDecision.objects.values_list("id", flat=True)), {d.id for d in keep})
+
+
+class SuggestionEvidenceTests(TestCase):
+    """Suggestions rest on the page's own numbers: enough posts before a pattern is named, and the numbers shown."""
+
+    def setUp(self):
+        self.acc = make_account(name="Page", kind="company")
+
+    def _add(self, days_ago: int, fmt: str, impressions: int):
+        from datetime import timedelta
+
+        from core.common.timeutil import now_utc
+
+        p = Post.objects.create(account=self.acc, published_at=now_utc() - timedelta(days=days_ago), format=fmt, caption="Post")
+        Snapshot.objects.create(post=p, checkpoint="7d", captured_at=p.published_at + timedelta(days=7), impressions=impressions)
+
+    def _ids(self):
+        from core.services.analytics import suggestions
+
+        return {s["id"]: s for s in suggestions.build(analytics.load_posts(self.acc.id))["suggestions"]}
+
+    def test_no_format_winner_before_the_baseline(self):
+        for i in range(3):
+            self._add(40 + i, "image", 1000)
+            self._add(50 + i, "text", 200)
+        self.assertNotIn("format", self._ids())  # 6 posts: under the 8-post baseline
+
+        for i in range(6):
+            self._add(60 + i, "text", 200)
+        self.assertIn("format", self._ids())
+
+    def test_high_confidence_needs_ten_posts(self):
+        from core.services.analytics.suggestions import _confidence
+
+        self.assertEqual(_confidence(9)["level"], "medium")
+        self.assertEqual(_confidence(10)["level"], "high")
+
+    def test_drop_in_reach_shows_its_numbers(self):
+        for i in range(4):
+            self._add(35 + i * 5, "text", 1000)
+            self._add(10 + i * 5, "text", 400)
+        why = " ".join(self._ids()["decline"]["why"])
+        self.assertIn("median 400 impressions per post across 4 posts", why)
+        self.assertIn("1,000 across 4 posts (-60%)", why)

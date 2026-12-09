@@ -7,6 +7,7 @@ schemas and services import them from here instead of typing the lists out thems
     accounts.py     LinkedIn page kinds (and which are shown), competitor segments
     people.py       roles, genders, sign-up age, name and password limits
     ai.py           Claude feature options and limits
+    suggestions.py  suggestion decisions and verdicts, measuring window, evidence minimums
 
 Bottom layer: this package imports nothing from the app (tested in core/tests/test_architecture.py).
 """

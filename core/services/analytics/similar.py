@@ -14,6 +14,7 @@ import math
 import re
 from statistics import median
 
+from core.constants.suggestions import GROUP_MIN_POSTS
 from core.models import Post
 from core.services import market
 from core.services import topics as topic_rules
@@ -87,7 +88,7 @@ def find_similar(account_id: int, queries: list[dict]) -> dict:
         with_numbers = [impressions[p.id] for _, p in matches if impressions.get(p.id) is not None]
         med = median(with_numbers) if with_numbers else None
         verdict = None
-        if med is not None and baseline:
+        if med is not None and baseline and len(with_numbers) >= GROUP_MIN_POSTS:  # one or two posts prove nothing
             ratio = med / baseline
             verdict = "above" if ratio >= 1.15 else "below" if ratio <= 0.85 else "similar"
         results[q["key"]] = {

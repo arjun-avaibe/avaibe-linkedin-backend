@@ -44,7 +44,7 @@ class Idea(BaseModel):
     what: str = Field(description="Concrete action, specific enough to execute this week")
     when: str = Field(description="Timing, in the company's local time and dates, using its industry or business calendar where relevant")
     who: str = Field(description="Target audience segment")
-    why: list[str] = Field(description="Evidence: cite numbers from the data provided, or label a point 'Assumption:' if it is not in the data")
+    why: list[str] = Field(description="Evidence: every point cites numbers from the data provided; leave out any point the data does not support")
     novelty: str = Field(description="What makes this creative or different from routine posting")
     boost: str = Field(description="How it can increase relevant outreach, leads or brand strength, and the mechanism")
     risk: str = Field(description="How it could LOWER outreach or backfire, honestly")
@@ -73,8 +73,9 @@ Principles:
   positioning, SEO/AEO (being found on Google and named in AI answers), lead generation (type "leads": bringing
   in qualified enquiries from {audience}) and sales (type "sales": turning enquiries and conversations
   into deals, e.g. proof, follow-up, proposals).
-- Ground every idea in the data provided. In "why", cite the actual numbers. If something is not in the data,
-  prefix it with "Assumption:". Never invent metrics, clients, results or LinkedIn features.
+- Ground every idea in the data provided. Every point in "why" cites the page's actual numbers; leave out any point
+  the data does not support, and drop an idea that has no supporting numbers at all. Do not state general LinkedIn
+  or industry patterns as fact. Never invent metrics, clients, results or LinkedIn features.
 - Be honest about downsides in "risk" (how the idea could lower outreach, waste effort or hurt the brand).
 - Confidence must reflect the evidence: small samples mean low confidence.
 - Respect the culture and business norms of {place}, the brand voice, and the "avoid" list. No spam, no engagement bait,
