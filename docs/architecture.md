@@ -41,8 +41,9 @@ core/
     ai/                     Claude features: ideas, trends, post assistant, chat, compare, usage, shared context
     imports/                LinkedIn export files, CSV import, Excel plan import
     planner.py              The publishing queue: approve, withdraw, files, Mark as posted
-    linkedin_publish.py     Post now: posts a planned text / image / link / poll post on the company page through
-                            LinkedIn's Posts API and tracks it in Data
+    linkedin_publish.py     Posts a planned text / image / link / poll post on the company page through LinkedIn's
+                            Posts API and tracks it in Data: Post now, or publish_due() for scheduled posts (called by
+                            the outside timer through POST /api/linkedin/scheduled; each post is tried once only)
     leads.py                Leads: qualification and the rules for saving one
     calendar.py             Content calendar (posts, planned posts and timing advice for a date range)
     calendar_data.py        Calendar dates per country: public holidays from the `holidays` library, plus the app's
@@ -136,9 +137,11 @@ These were decided by the product owner. Changing one is a product decision, not
 - **Two roles per company:** one super admin (`companies.super_admin_id`, shown as "Owner") and any number of admins.
   In code the role is always called `superadmin`; "Owner" is only the label on screen.
 - **No profile publishing (tested).** Company pages only: since 2026-12-08 the app posts text, image, link and poll
-  posts on a connected page (Post now, `linkedin_publish.py`, LinkedIn permission `w_organization_social`); carousels
-  and videos are posted on LinkedIn by hand, then marked as posted. No scheduled auto-posting: the host has no
-  scheduler.
+  posts on a connected page (Post now, `linkedin_publish.py`, LinkedIn permission `w_organization_social`), and since
+  2026-12-09 by itself at the planned time when approved that way. The host has no scheduler, so cron-job.org calls
+  `POST /api/linkedin/scheduled` every 5 minutes with `SCHEDULER_TOKEN`. A scheduled post is claimed before it is sent
+  and tried once only (a lost LinkedIn answer must never post it twice); one more than 30 minutes late is not sent and
+  is flagged for the team. Carousels and videos are posted on LinkedIn by hand, then marked as posted.
 - **People's data is not copied around.** Who did something is a link to the person (`users.id`, `SET_NULL`), never a
   copied email. Emails and addresses used for limits are stored only as keyed hashes (`RateEvent`). A name is stored
   once (`first_name` + `last_name`). Confirmed sign-ups keep no personal details.

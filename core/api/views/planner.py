@@ -1,6 +1,8 @@
-"""Publishing queue: draft -> approved -> published. Posts go on LinkedIn through the app (Post now: text, image, link,
-poll) or by hand, then marked as posted. The rules are in core/services/planner.py and linkedin_publish.py."""
+"""Publishing queue: draft -> approved -> published. Posts go on LinkedIn through the app (text, image, link, poll: Post
+now, or by itself at the planned time) or by hand, then marked as posted. The rules are in core/services/planner.py and
+linkedin_publish.py."""
 
+from datetime import timedelta
 from typing import Any
 
 from django.http import FileResponse
@@ -12,6 +14,7 @@ from core.api.params import int_param, parse
 from core.auth.permissions import allowed_account_ids, check_account
 from core.common.timeutil import as_utc, slot_label, to_local
 from core.conf import UPLOAD_DIR
+from core.constants.publishing import AUTO_PUBLISH_LATE_MINUTES
 from core.models import PlannedPost
 from core.schemas.planner import MarkPostedIn, PlannedPostIn
 from core.services import linkedin_publish, planner
@@ -48,6 +51,10 @@ def _out(p: PlannedPost) -> dict[str, Any]:
         "cta": p.cta,
         "keywords": p.keywords or [],
         "approved_at": as_utc(p.approved_at).isoformat() if p.approved_at else None,
+        "auto_publish": p.auto_publish,
+        # Until then a scheduled post is the app's job; after it, a person has to act (the timer missed it)
+        "auto_publish_until": (sched + timedelta(minutes=AUTO_PUBLISH_LATE_MINUTES)).isoformat() if sched and p.auto_publish else None,
+        "publish_error": p.publish_error or None,
         "published_at": as_utc(p.published_at).isoformat() if p.published_at else None,
         "linkedin_urn": p.linkedin_urn,
         "post_id": p.post_id,
@@ -133,7 +140,8 @@ def publish(request, planned_id: int):
 
 @api_view(["POST"])
 def approve(request, planned_id: int):
-    return _do(planner.approve, _get(planned_id, request.user), bool(request.data.get("now")))
+    """Approve; {"now": true} = it goes out now, {"auto": true} = the app posts it at its planned time."""
+    return _do(linkedin_publish.approve, _get(planned_id, request.user), bool(request.data.get("now")), bool(request.data.get("auto")))
 
 
 @api_view(["POST"])

@@ -9,15 +9,16 @@ from core.models.posts import Post, next_post_ref
 
 
 class PlannedPost(models.Model):
-    """A planned post: draft -> approved (ready, at its planned time) -> published (marked as posted)."""
+    """A planned post: draft -> approved (ready, at its planned time) -> published (posted by the app, at once or at
+    its planned time, or by hand and marked as posted)."""
 
     STATUS_CHOICES = [(s, s) for s in PLANNED_STATUSES]
 
     account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="planned_items")
     # Readable ID (P-0042), kept when the post is published and tracked in Data
     ref = models.CharField(max_length=20, unique=True, null=True, blank=True)
-    # text | image | carousel | video | article | poll. Drafted and approved here, posted on LinkedIn by hand,
-    # then marked as posted (which starts tracking it in Data).
+    # text | image | carousel | video | article | poll. Drafted and approved here; posted by the app (text, image, link,
+    # poll) or on LinkedIn by hand and marked as posted. Either way it is then tracked in Data.
     format = models.CharField(max_length=20, default="text", db_index=True)
     caption = models.TextField()
     image_file = models.CharField(max_length=300, null=True, blank=True)  # file name inside UPLOAD_DIR
@@ -36,6 +37,11 @@ class PlannedPost(models.Model):
     cta = models.CharField(max_length=300, null=True, blank=True)
     keywords = models.JSONField(default=list, blank=True)
     approved_at = models.DateTimeField(null=True, blank=True)
+    # Scheduled posting (text, image, link, poll on a connected page): the app posts it at scheduled_at. Tried once
+    # only (publish_attempted_at), so a lost LinkedIn answer can never post it twice; publish_error says why it didn't go.
+    auto_publish = models.BooleanField(default=False)
+    publish_attempted_at = models.DateTimeField(null=True, blank=True)
+    publish_error = models.CharField(max_length=300, blank=True, default="")
     published_at = models.DateTimeField(null=True, blank=True)
     linkedin_urn = models.CharField(max_length=200, null=True, blank=True)  # urn:li:activity:<id>, once marked as posted
     post = models.ForeignKey(Post, on_delete=models.SET_NULL, null=True, blank=True, related_name="planned_items")

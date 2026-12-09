@@ -61,6 +61,7 @@ urlpatterns = [
     path("accounts/<int:account_id>/linkedin/page", linkedin.choose_page),
     path("accounts/<int:account_id>/linkedin/sync", linkedin.sync),
     path("linkedin/usage", linkedin.usage),
+    path("linkedin/scheduled", linkedin.scheduled),  # the outside timer (no sign-in; a shared token)
     path("linkedin/callback", linkedin.callback),  # must match the redirect URL on LinkedIn's developer app
     # posts
     path("posts", posts.posts),

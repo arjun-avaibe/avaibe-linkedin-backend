@@ -74,10 +74,11 @@ only) are at http://localhost:5175/admin/.
   confidence and how to measure it. Claude adds strategy ideas and brand trends on request.
 - **Calendar:** posts, planned posts, the public holidays of the company's target countries (from the `holidays`
   library; extra countries' holidays as notes), events, and the best posting times per day.
-- **Publishing queue:** draft → approved (for a planned time; a reminder appears then) → posted. Text, image, link and
-  poll posts go out with **Post now** (also from a Claude idea: Review & post); carousels and videos are posted on
-  LinkedIn by hand and **marked as posted** with the link. Either way the post is tracked under the same ID (P-0042).
-  Post now needs the page connected to LinkedIn with posting allowed (connect it again after this was added).
+- **Publishing queue:** draft → approved (for a planned time) → posted. Text, image, link and poll posts go out by
+  themselves at the planned time (when approved with "Post automatically", the default) or with **Post now** (also
+  from a Claude idea: Review & post); carousels and videos show a reminder, are posted on LinkedIn by hand and
+  **marked as posted** with the link. Either way the post is tracked under the same ID (P-0042). Posting needs the
+  page connected to LinkedIn with posting allowed, and scheduled posting needs the outside timer (DEPLOY.md).
 - **Create post:** an editor with a LinkedIn-style preview, carousel builder, and Claude's review and chat.
 - **Leads and sales:** a leads log (business facts only, no personal details), pipeline and results by post.
 - **Brand:** knowledge base for Claude, competitors.

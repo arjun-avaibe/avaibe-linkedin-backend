@@ -7,22 +7,26 @@
   POST   accounts/<id>/linkedin/sync     sync now, or only if due when the app opens (owner and admins)
   DELETE accounts/<id>/linkedin          disconnect (owner)
   GET    linkedin/usage                  API calls today against the daily budget, per day, the last sync
+  POST   linkedin/scheduled              the outside timer: post what is due (SCHEDULER_TOKEN, no sign-in)
 """
 
+import hmac
 from urllib.parse import urlencode
 
-from django.http import HttpResponseRedirect
+from django.http import HttpResponseRedirect, JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from core.api.errors import fail
 from core.api.params import parse
 from core.auth.permissions import check_account, require_superadmin
-from core.conf import FRONTEND_URL
+from core.conf import FRONTEND_URL, scheduler_token
 from core.models import Account
 from core.schemas.linkedin import ChoosePageIn, SyncIn
 from core.services import linkedin_connection as li
-from core.services import linkedin_usage
+from core.services import linkedin_publish, linkedin_usage
 
 
 def _account(request, account_id: int) -> Account:
@@ -83,3 +87,15 @@ def callback(request):
     else:
         query = {"tab": "general", "linkedin": outcome, "account": str(account_id)}
     return HttpResponseRedirect(f"{FRONTEND_URL}/settings?{urlencode(query)}")
+
+
+@csrf_exempt
+@require_POST
+def scheduled(request):
+    """Public address for the outside timer (cron-job.org, every 5 minutes), which sends the shared token. The hosting
+    has no scheduler, so without it nothing is posted at its planned time."""
+    token = scheduler_token()
+    given = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+    if not token or not hmac.compare_digest(given.encode(), token.encode()):
+        return JsonResponse({"detail": "Not allowed."}, status=403)
+    return JsonResponse(linkedin_publish.publish_due())

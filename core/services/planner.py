@@ -1,8 +1,9 @@
-"""The publishing queue: posts planned in the app, approved, then posted: by the app (Post now, see
-linkedin_publish.py) or on LinkedIn by hand and marked as posted.
+"""The publishing queue: posts planned in the app, approved, then posted: by the app (Post now, or by itself at the
+planned time; see linkedin_publish.py) or on LinkedIn by hand and marked as posted.
 
     draft -> approved -> published
-    Any change to an approved post (text, schedule, files) sends it back to draft: it needs approval again.
+    Any change to an approved post (text, schedule, files) sends it back to draft: it needs approval again, and
+    scheduled posting is turned off until then.
     "Mark as posted" (with the LinkedIn link) records it as a tracked post in Data, under the draft's own ID.
 
 Files: an image (image posts), or a carousel PDF / video kept for review before posting. They live in UPLOAD_DIR
@@ -53,11 +54,16 @@ def _remove_file(name: str | None) -> None:
 def _back_to_draft(p: PlannedPost) -> None:
     p.status = "draft"
     p.approved_at = None
+    p.auto_publish = False
+    p.publish_attempted_at = None
+    p.publish_error = ""
 
 
 def _require_editable(p: PlannedPost, what: str = "edited") -> None:
     if p.status not in EDITABLE:
         raise PlannerError(f"Posts with status '{p.status}' cannot be {what}.")
+    if p.auto_publish and p.publish_attempted_at:
+        raise PlannerError("This post is being posted on LinkedIn right now. Refresh in a minute.")
 
 
 def delete(p: PlannedPost) -> None:
@@ -101,6 +107,7 @@ def set_image(p: PlannedPost, upload, remove: bool = False) -> PlannedPost:
     """Attach (or replace) the image, or remove it."""
     if p.status not in EDITABLE:
         raise PlannerError("Withdraw approval before changing the image")
+    _require_editable(p)
     if not remove and p.format != "image":
         raise PlannerError("Images can only be added to image posts", status=400)
     if not remove and upload is None:
@@ -130,7 +137,8 @@ def set_media(p: PlannedPost, upload, remove: bool = False) -> PlannedPost:
 
 
 def approve(p: PlannedPost, now: bool) -> PlannedPost:
-    """Approved = ready to post at its planned time; `now` = it goes out now (the planned time becomes now)."""
+    """Approved = ready to post at its planned time; `now` = it goes out now (the planned time becomes now). Posted by
+    hand unless linkedin_publish.approve turns on scheduled posting."""
     _require_editable(p, "approved")
     if p.scheduled_at and as_utc(p.scheduled_at) <= now_utc() and not now:
         raise PlannerError("The planned time has passed. Select a new time or post it now.", status=400)
@@ -138,6 +146,9 @@ def approve(p: PlannedPost, now: bool) -> PlannedPost:
         p.scheduled_at = now_utc()
     p.status = "approved"
     p.approved_at = now_utc()
+    p.auto_publish = False
+    p.publish_attempted_at = None
+    p.publish_error = ""
     p.save()
     return p
 
@@ -145,6 +156,7 @@ def approve(p: PlannedPost, now: bool) -> PlannedPost:
 def unapprove(p: PlannedPost) -> PlannedPost:
     if p.status != "approved":
         raise PlannerError(f"Posts with status '{p.status}' are not approved")
+    _require_editable(p, "withdrawn")
     _back_to_draft(p)
     p.save()
     return p
@@ -155,6 +167,7 @@ def mark_posted(p: PlannedPost, post_url: str) -> PlannedPost:
     the same ID."""
     if p.status != "approved":
         raise PlannerError("Approve the post before marking it as posted")
+    _require_editable(p, "marked as posted")
     m = re.search(r"activity[:-](\d{10,})", post_url)
     if "linkedin.com" not in post_url or not m:
         raise PlannerError("Enter the LinkedIn post URL", status=400)

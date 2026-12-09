@@ -36,6 +36,19 @@ Auth tab) and `TOKEN_ENCRYPTION_KEY` (a Fernet key, see `.env.example`; keep a c
 pages again). The developer app's redirect URLs must include `FRONTEND_URL` + `/api/linkedin/callback`. Without all
 three, the Connect button doesn't show.
 
+Scheduled posting: the hosting has no scheduler, so an outside timer calls the API every 5 minutes to post what is
+due. Without it, posts approved with "Post automatically" don't go out: 30 minutes after their time they show as due,
+with the reason, for someone to post by hand.
+1. Make a random value: `.\.venv\Scripts\python -c "import secrets; print(secrets.token_urlsafe(32))"` and set it as
+   `SCHEDULER_TOKEN` on Render.
+2. On [cron-job.org](https://cron-job.org) (free account), create a job: URL
+   `https://<the API's Render address>/api/linkedin/scheduled`, every 5 minutes, request method **POST**, and under
+   Advanced → Headers add `Authorization` = `Bearer <the same value>`.
+3. Run it once with **Test run**: the answer is `{"posted": 0, "failed": 0, "missed": 0}`. A 403 means the token
+   doesn't match.
+
+The calls also keep the free Render service awake, so the first visit of the day doesn't wait for it to start.
+
 Optional: `ANTHROPIC_API_KEY` (Claude features), `SECURE_HSTS_SECONDS=31536000` once the final domain is settled
 (browsers remember it, so turn it on only when the address won't change).
 
