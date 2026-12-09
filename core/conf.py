@@ -15,7 +15,7 @@ LINKEDIN_API_BASE = os.getenv("LINKEDIN_API_BASE", "https://api.linkedin.com")
 LINKEDIN_API_VERSION = os.getenv("LINKEDIN_API_VERSION", "202611")
 
 # Where the browser is sent after sign-in flows
-FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173").strip().rstrip("/")  # a slash at the end would double in every link
 
 # ---- Connecting a company page to LinkedIn (OAuth on the developer app that has the Community Management API).
 # The redirect URL must be listed on the developer app's Auth tab; it goes through the site's /api proxy.

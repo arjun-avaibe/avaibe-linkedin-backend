@@ -23,7 +23,7 @@ committed. **The API refuses to start if any required one is missing**, so a hal
 | Setting | Required | Value |
 |---|---|---|
 | `DATABASE_URL` | yes | Neon → Connect → the `postgresql://…?sslmode=require` string |
-| `FRONTEND_URL` | yes | the Vercel address, e.g. `https://avaibe-linkedin-demo.vercel.app` (must be `https://`). Every link in an email opens this address |
+| `FRONTEND_URL` | yes | the Vercel address, e.g. `https://avaibe-linkedin-frontend.vercel.app` (must be `https://`). Every link in an email opens this address |
 | `CORS_ORIGINS` | yes | the same Vercel address (also used for the CSRF check) |
 | `BREVO_API_KEY` | yes | Brevo → SMTP & API → **API keys** → generate. The app sends email through Brevo's API over HTTPS (Render's free plan blocks the SMTP ports) |
 | `DEFAULT_FROM_EMAIL` | yes | e.g. `AVAIBE <you@gmail.com>`: a sender verified in Brevo (see Email below) |

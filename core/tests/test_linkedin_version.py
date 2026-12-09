@@ -1,5 +1,5 @@
-"""LinkedIn's API versions: the app's version is moved on before LinkedIn retires it, and a retired version is
-explained to the team instead of showing a bare error code."""
+"""LinkedIn connection settings: the app moves to a newer API version before LinkedIn retires it, a retired version is
+explained to the team instead of a bare error code, and the redirect address LinkedIn checks is built correctly."""
 
 from datetime import date
 from unittest import mock
@@ -48,3 +48,18 @@ class RetiredVersionTests(TestCase):
             self.assertFalse(retired("202611"))
             self.assertFalse(retired("202512"))
             self.assertTrue(retired("202511"))
+
+
+class SiteAddressTests(SimpleTestCase):
+    def test_trailing_slash_is_dropped(self):
+        """FRONTEND_URL with a slash at the end gave LinkedIn '…app//api/linkedin/callback', which it refused."""
+        import importlib
+        import os
+
+        try:
+            with mock.patch.dict(os.environ, {"FRONTEND_URL": "https://app.example/ "}):
+                importlib.reload(conf)
+                self.assertEqual(conf.FRONTEND_URL, "https://app.example")
+                self.assertEqual(conf.LINKEDIN_REDIRECT_URI, "https://app.example/api/linkedin/callback")
+        finally:
+            importlib.reload(conf)
