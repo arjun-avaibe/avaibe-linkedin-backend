@@ -1,13 +1,20 @@
 """Market presets: what a company's market profile falls back to (core/services/market.py).
 
-This is the only place country or industry values are written. Countries match the frontend's country list
-(src/lib/countries.ts); industries and currencies match its src/lib/markets.ts. Work days: 0 = Monday ... 6 = Sunday. Industry keywords match LinkedIn's industry names
+This is the only place country or industry values are written. Countries (names, currencies, other names) match the
+frontend's country list, src/lib/countries.ts, which also holds the regions (a test checks they agree); industries
+match its src/lib/markets.ts. Work days: 0 = Monday ... 6 = Sunday. Industry keywords match LinkedIn's industry names
 (case-insensitive, partial), as the audience segments do.
 """
 
 MON_FRI = [0, 1, 2, 3, 4]
 SUN_THU = [6, 0, 1, 2, 3]
+SAT_WED = [5, 6, 0, 1, 2]
+SAT_THU = [5, 6, 0, 1, 2, 3]
+SUN_FRI = [6, 0, 1, 2, 3, 4]
+BRUNEI = [0, 1, 2, 3, 5]  # Friday and Sunday off
 
+# Each country: its name as LinkedIn writes it, its main time zone, currency, work days and main cities (lower case);
+# "aka": other names LinkedIn may use for it in location values.
 COUNTRIES: dict[str, dict] = {
     "AE": {"name": "United Arab Emirates", "time_zone": "Asia/Dubai", "currency": "AED", "work_days": MON_FRI,
            "cities": ["dubai", "abu dhabi", "sharjah", "ajman", "ras al khaimah", "fujairah", "umm al quwain", "al ain"]},
@@ -29,7 +36,7 @@ COUNTRIES: dict[str, dict] = {
            "cities": ["dhaka", "chittagong", "chattogram"]},
     "LK": {"name": "Sri Lanka", "time_zone": "Asia/Colombo", "currency": "LKR", "work_days": MON_FRI,
            "cities": ["colombo", "kandy"]},
-    "NP": {"name": "Nepal", "time_zone": "Asia/Kathmandu", "currency": "NPR", "work_days": [6, 0, 1, 2, 3, 4],
+    "NP": {"name": "Nepal", "time_zone": "Asia/Kathmandu", "currency": "NPR", "work_days": SUN_FRI,
            "cities": ["kathmandu", "pokhara", "lalitpur"]},
     "PH": {"name": "Philippines", "time_zone": "Asia/Manila", "currency": "PHP", "work_days": MON_FRI,
            "cities": ["manila", "quezon city", "makati", "cebu", "davao"]},
@@ -53,6 +60,126 @@ COUNTRIES: dict[str, dict] = {
            "cities": ["sydney", "melbourne", "brisbane", "perth", "adelaide"]},
     "SG": {"name": "Singapore", "time_zone": "Asia/Singapore", "currency": "SGD", "work_days": MON_FRI,
            "cities": ["singapore"]},
+    "IQ": {"name": "Iraq", "time_zone": "Asia/Baghdad", "currency": "IQD", "work_days": SUN_THU,
+           "cities": ["baghdad", "basra", "erbil"]},
+    "MA": {"name": "Morocco", "time_zone": "Africa/Casablanca", "currency": "MAD", "work_days": MON_FRI,
+           "cities": ["casablanca", "rabat", "marrakesh", "tangier"]},
+    "TN": {"name": "Tunisia", "time_zone": "Africa/Tunis", "currency": "TND", "work_days": MON_FRI,
+           "cities": ["tunis", "sfax", "sousse"]},
+    "DZ": {"name": "Algeria", "time_zone": "Africa/Algiers", "currency": "DZD", "work_days": SUN_THU,
+           "cities": ["algiers", "oran", "constantine"]},
+    "LY": {"name": "Libya", "time_zone": "Africa/Tripoli", "currency": "LYD", "work_days": SUN_THU,
+           "cities": ["benghazi", "misrata"]},
+    "IL": {"name": "Israel", "time_zone": "Asia/Jerusalem", "currency": "ILS", "work_days": SUN_THU,
+           "cities": ["tel aviv", "jerusalem", "haifa"]},
+    "PS": {"name": "Palestine", "time_zone": "Asia/Hebron", "currency": "ILS", "work_days": SAT_THU,
+           "cities": ["ramallah", "nablus", "gaza"], "aka": ["palestinian territories", "palestinian territory"]},
+    "YE": {"name": "Yemen", "time_zone": "Asia/Aden", "currency": "YER", "work_days": SUN_THU,
+           "cities": ["sanaa", "aden"]},
+    "SY": {"name": "Syria", "time_zone": "Asia/Damascus", "currency": "SYP", "work_days": SUN_THU,
+           "cities": ["damascus", "aleppo"]},
+    "IR": {"name": "Iran", "time_zone": "Asia/Tehran", "currency": "IRR", "work_days": SAT_WED,
+           "cities": ["tehran", "mashhad", "isfahan"]},
+    "AT": {"name": "Austria", "time_zone": "Europe/Vienna", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["vienna", "graz", "linz", "salzburg"]},
+    "BE": {"name": "Belgium", "time_zone": "Europe/Brussels", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["brussels", "antwerp", "ghent"]},
+    "BG": {"name": "Bulgaria", "time_zone": "Europe/Sofia", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["sofia", "plovdiv", "varna"]},
+    "HR": {"name": "Croatia", "time_zone": "Europe/Zagreb", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["zagreb", "split"]},
+    "CY": {"name": "Cyprus", "time_zone": "Asia/Nicosia", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["nicosia", "limassol", "larnaca"]},
+    "CZ": {"name": "Czechia", "time_zone": "Europe/Prague", "currency": "CZK", "work_days": MON_FRI,
+           "cities": ["prague", "brno", "ostrava"], "aka": ["czech republic"]},
+    "DK": {"name": "Denmark", "time_zone": "Europe/Copenhagen", "currency": "DKK", "work_days": MON_FRI,
+           "cities": ["copenhagen", "aarhus"]},
+    "EE": {"name": "Estonia", "time_zone": "Europe/Tallinn", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["tallinn", "tartu"]},
+    "FI": {"name": "Finland", "time_zone": "Europe/Helsinki", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["helsinki", "espoo", "tampere"]},
+    "GR": {"name": "Greece", "time_zone": "Europe/Athens", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["athens", "thessaloniki"]},
+    "HU": {"name": "Hungary", "time_zone": "Europe/Budapest", "currency": "HUF", "work_days": MON_FRI,
+           "cities": ["budapest", "debrecen"]},
+    "IE": {"name": "Ireland", "time_zone": "Europe/Dublin", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["dublin", "cork", "galway"]},
+    "IT": {"name": "Italy", "time_zone": "Europe/Rome", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["rome", "milan", "turin", "naples"]},
+    "LV": {"name": "Latvia", "time_zone": "Europe/Riga", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["riga"]},
+    "LT": {"name": "Lithuania", "time_zone": "Europe/Vilnius", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["vilnius", "kaunas"]},
+    "LU": {"name": "Luxembourg", "time_zone": "Europe/Luxembourg", "currency": "EUR", "work_days": MON_FRI,
+           "cities": []},
+    "MT": {"name": "Malta", "time_zone": "Europe/Malta", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["valletta", "sliema"]},
+    "NL": {"name": "Netherlands", "time_zone": "Europe/Amsterdam", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["amsterdam", "rotterdam", "the hague", "utrecht", "eindhoven"]},
+    "PL": {"name": "Poland", "time_zone": "Europe/Warsaw", "currency": "PLN", "work_days": MON_FRI,
+           "cities": ["warsaw", "krakow", "wroclaw", "gdansk", "poznan"]},
+    "PT": {"name": "Portugal", "time_zone": "Europe/Lisbon", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["lisbon", "porto"]},
+    "RO": {"name": "Romania", "time_zone": "Europe/Bucharest", "currency": "RON", "work_days": MON_FRI,
+           "cities": ["bucharest", "cluj-napoca", "iasi"]},
+    "SK": {"name": "Slovakia", "time_zone": "Europe/Bratislava", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["bratislava", "kosice"]},
+    "SI": {"name": "Slovenia", "time_zone": "Europe/Ljubljana", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["ljubljana", "maribor"]},
+    "ES": {"name": "Spain", "time_zone": "Europe/Madrid", "currency": "EUR", "work_days": MON_FRI,
+           "cities": ["madrid", "barcelona", "valencia", "seville", "malaga"]},
+    "SE": {"name": "Sweden", "time_zone": "Europe/Stockholm", "currency": "SEK", "work_days": MON_FRI,
+           "cities": ["stockholm", "gothenburg", "malmo"]},
+    "MX": {"name": "Mexico", "time_zone": "America/Mexico_City", "currency": "MXN", "work_days": MON_FRI,
+           "cities": ["mexico city", "guadalajara", "monterrey"]},
+    "AF": {"name": "Afghanistan", "time_zone": "Asia/Kabul", "currency": "AFN", "work_days": SAT_WED,
+           "cities": ["kabul", "herat"]},
+    "BT": {"name": "Bhutan", "time_zone": "Asia/Thimphu", "currency": "BTN", "work_days": MON_FRI,
+           "cities": ["thimphu"]},
+    "MV": {"name": "Maldives", "time_zone": "Indian/Maldives", "currency": "MVR", "work_days": SUN_THU,
+           "cities": []},
+    "MY": {"name": "Malaysia", "time_zone": "Asia/Kuala_Lumpur", "currency": "MYR", "work_days": MON_FRI,
+           "cities": ["kuala lumpur", "penang", "johor bahru", "petaling jaya"]},
+    "ID": {"name": "Indonesia", "time_zone": "Asia/Jakarta", "currency": "IDR", "work_days": MON_FRI,
+           "cities": ["jakarta", "surabaya", "bandung", "medan"]},
+    "TH": {"name": "Thailand", "time_zone": "Asia/Bangkok", "currency": "THB", "work_days": MON_FRI,
+           "cities": ["bangkok", "chiang mai", "phuket"]},
+    "VN": {"name": "Vietnam", "time_zone": "Asia/Ho_Chi_Minh", "currency": "VND", "work_days": MON_FRI,
+           "cities": ["ho chi minh city", "hanoi", "da nang"], "aka": ["viet nam"]},
+    "MM": {"name": "Myanmar", "time_zone": "Asia/Yangon", "currency": "MMK", "work_days": MON_FRI,
+           "cities": ["yangon", "mandalay"], "aka": ["burma"]},
+    "KH": {"name": "Cambodia", "time_zone": "Asia/Phnom_Penh", "currency": "KHR", "work_days": MON_FRI,
+           "cities": ["phnom penh", "siem reap"]},
+    "LA": {"name": "Laos", "time_zone": "Asia/Vientiane", "currency": "LAK", "work_days": MON_FRI,
+           "cities": ["vientiane"], "aka": ["lao pdr"]},
+    "BN": {"name": "Brunei", "time_zone": "Asia/Brunei", "currency": "BND", "work_days": BRUNEI,
+           "cities": ["bandar seri begawan"]},
+    "NZ": {"name": "New Zealand", "time_zone": "Pacific/Auckland", "currency": "NZD", "work_days": MON_FRI,
+           "cities": ["auckland", "wellington", "christchurch"]},
+    "CH": {"name": "Switzerland", "time_zone": "Europe/Zurich", "currency": "CHF", "work_days": MON_FRI,
+           "cities": ["zurich", "geneva", "basel", "lausanne", "bern"]},
+    "NO": {"name": "Norway", "time_zone": "Europe/Oslo", "currency": "NOK", "work_days": MON_FRI,
+           "cities": ["oslo", "bergen"]},
+    "TR": {"name": "Türkiye", "time_zone": "Europe/Istanbul", "currency": "TRY", "work_days": MON_FRI,
+           "cities": ["istanbul", "ankara", "izmir"], "aka": ["turkey"]},
+    "JP": {"name": "Japan", "time_zone": "Asia/Tokyo", "currency": "JPY", "work_days": MON_FRI,
+           "cities": ["tokyo", "osaka", "yokohama"]},
+    "CN": {"name": "China", "time_zone": "Asia/Shanghai", "currency": "CNY", "work_days": MON_FRI,
+           "cities": ["beijing", "shanghai", "shenzhen", "guangzhou"]},
+    "KR": {"name": "South Korea", "time_zone": "Asia/Seoul", "currency": "KRW", "work_days": MON_FRI,
+           "cities": ["seoul", "busan"], "aka": ["republic of korea"]},
+    "HK": {"name": "Hong Kong SAR", "time_zone": "Asia/Hong_Kong", "currency": "HKD", "work_days": MON_FRI,
+           "cities": [], "aka": ["hong kong"]},
+    "TW": {"name": "Taiwan", "time_zone": "Asia/Taipei", "currency": "TWD", "work_days": MON_FRI,
+           "cities": ["taipei", "hsinchu"]},
+    "BR": {"name": "Brazil", "time_zone": "America/Sao_Paulo", "currency": "BRL", "work_days": MON_FRI,
+           "cities": ["são paulo", "sao paulo", "rio de janeiro"]},
+    "ZA": {"name": "South Africa", "time_zone": "Africa/Johannesburg", "currency": "ZAR", "work_days": MON_FRI,
+           "cities": ["johannesburg", "cape town", "durban", "pretoria"]},
+    "NG": {"name": "Nigeria", "time_zone": "Africa/Lagos", "currency": "NGN", "work_days": MON_FRI,
+           "cities": ["lagos", "abuja"]},
+    "KE": {"name": "Kenya", "time_zone": "Africa/Nairobi", "currency": "KES", "work_days": MON_FRI,
+           "cities": ["nairobi", "mombasa"]},
 }
 
 # A company whose own country has no preset (and no target countries set) uses these
@@ -78,7 +205,7 @@ INDUSTRIES: dict[str, dict] = {
     "energy": {"label": "Energy", "keywords": ["oil", "gas", "energy", "utilities", "renewable"]},
 }
 
-MAX_TARGET_COUNTRIES = 10
+MAX_TARGET_COUNTRIES = 30  # room for a whole region (the European Union has 27)
 MAX_TARGET_INDUSTRIES = 10
 MAX_TARGET_CITIES = 50
 MAX_TOPICS = 40
