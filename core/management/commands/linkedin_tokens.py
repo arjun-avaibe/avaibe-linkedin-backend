@@ -15,13 +15,13 @@ from getpass import getpass
 
 from django.core.management.base import BaseCommand, CommandError
 
-from core.common.timeutil import now_utc
-from core.conf import linkedin_configured
-from core.constants.accounts import SHOWN_KINDS
-from core.constants.linkedin import SCOPES
-from core.integrations.linkedin import oauth
+from apps.linkedin_client import oauth
+from apps.linkedin_connect.services import connection as li
+from common.conf import linkedin_configured
+from common.constants.accounts import SHOWN_KINDS
+from common.constants.linkedin import SCOPES
+from common.timeutil import now_utc
 from core.models import Account
-from core.services import linkedin_connection as li
 
 
 def _seconds_left(info: dict) -> int | None:
@@ -48,15 +48,19 @@ class Command(BaseCommand):
         try:
             info = oauth.introspect(access)
         except oauth.LinkedInAuthError as e:
-            raise CommandError(f"LinkedIn couldn't check the access token: {e.message or e.code}. "
-                               "Is it from the same developer app as LINKEDIN_CLIENT_ID?") from e
+            raise CommandError(
+                f"LinkedIn couldn't check the access token: {e.message or e.code}. Is it from the same developer app as LINKEDIN_CLIENT_ID?"
+            ) from e
         if not info.get("active"):
             raise CommandError(f"LinkedIn says this access token isn't active ({info.get('status', 'unknown')}). Make a new one.")
         granted = set((info.get("scope") or "").replace(",", " ").split())
         missing = [s for s in SCOPES if s not in granted]
         if missing:
-            self.stdout.write(self.style.WARNING(f"The token doesn't have {', '.join(missing)}: some data won't be readable. "
-                                                 f"Make a new token with {', '.join(SCOPES)} ticked."))
+            self.stdout.write(
+                self.style.WARNING(
+                    f"The token doesn't have {', '.join(missing)}: some data won't be readable. Make a new token with {', '.join(SCOPES)} ticked."
+                )
+            )
         tokens = {"access_token": access, "expires_in": _seconds_left(info)}
         if refresh:
             tokens["refresh_token"] = refresh
@@ -77,13 +81,18 @@ class Command(BaseCommand):
 
         status = li.status(page)
         days = (tokens["expires_in"] or 0) // 86400
-        self.stdout.write(f"{page.name} is linked to {Account.objects.get(id=page.id).linkedin_urn}. Access token: {days} days left"
-                          + (", renews itself." if refresh else "; no refresh token, so connect again before then."))
+        self.stdout.write(
+            f"{page.name} is linked to {Account.objects.get(id=page.id).linkedin_urn}. Access token: {days} days left"
+            + (", renews itself." if refresh else "; no refresh token, so connect again before then.")
+        )
         if status["sync_status"] == "ok":
             s = status["sync_summary"]
-            self.stdout.write(self.style.SUCCESS(
-                f"Synced: {s.get('posts_created', 0)} new posts, {s.get('posts_updated', 0)} updated, "
-                f"{s.get('snapshots', 0)} snapshots, {s.get('days', 0)} days of page totals ({s.get('calls', 0)} API calls)."))
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Synced: {s.get('posts_created', 0)} new posts, {s.get('posts_updated', 0)} updated, "
+                    f"{s.get('snapshots', 0)} snapshots, {s.get('days', 0)} days of page totals ({s.get('calls', 0)} API calls)."
+                )
+            )
         else:
             raise CommandError(f"Linked, but the first sync failed: {status['sync_error']}")
 

@@ -1,7 +1,7 @@
 # Backend structure
 
 How the Django backend is organised, where new code goes, and the decisions that shape it. Follow this for every
-change. `core/tests/test_architecture.py` checks the rules marked **(tested)** on every test run and in CI, so a
+change. `tests/test_architecture.py` checks the rules marked **(tested)** on every test run and in CI, so a
 change that breaks them fails the build.
 
 One Django app (`core`) holds the database and all production code, organised in layers. Development-only code is in
@@ -111,17 +111,17 @@ What this means in practice:
 
 - **Views stay thin.** A view checks who may do it (`require_superadmin`, `check_account`), validates the input with
   a schema, calls one or more services, and returns the result. Loops over database rows, state changes, parsing or
-  calculations belong in a service. Pattern: `core/api/views/planner.py` (view) and `core/services/planner.py`.
-- **Services never import from `core.api`, `core.auth` or `core.serializers`** and never call `fail()`. When
-  something the user did is wrong, raise a service error and let the view (or `core/api/errors.py`) turn it into
+  calculations belong in a service. Pattern: `apps/content/views/planner.py` (view) and `apps/content/services/planner.py`.
+- **Services never import from `core.api`, `apps.accounts.auth` or `apps.content.serializers`** and never call `fail()`. When
+  something the user did is wrong, raise a service error and let the view (or `common/errors.py`) turn it into
   the HTTP status: `AuthError` (sign-in and team, mapped centrally), `PlannerError`, `LeadError`, `claude.AIError`,
   `PlanFileError`.
 - **Only `core/integrations/` talks to external APIs.** Use `claude.client()` and `with claude.api_errors():`,
   `integrations.microsoft.msal_app()`, `community_api.LinkedInAPI`.
-- **Fixed values live in `core/constants/` (tested: it imports nothing from the app).** A schema, model or service
+- **Fixed values live in `common/constants/` (tested: it imports nothing from the app).** A schema, model or service
   that needs a list of allowed values (formats, statuses, sources, roles...) imports it from there; never type the
-  list out again. Schemas turn them into field types once, in `core/schemas/fields.py`.
-- **Settings are read in one place (tested).** `core` reads the environment only in `core/conf.py`; Django settings
+  list out again. Schemas turn them into field types once, in `common/fields.py`.
+- **Settings are read in one place (tested).** `core` reads the environment only in `common/conf.py`; Django settings
   live in `config/settings/`. Never `os.environ` / `os.getenv` elsewhere in `core`.
 - **`core` never imports `dev_tools` (tested).** Tests may.
 - **No dead code (tested).** A function, class or method nothing uses fails the build (vulture). Delete it; don't
@@ -132,7 +132,7 @@ What this means in practice:
 These were decided by the product owner. Changing one is a product decision, not a refactor: ask first.
 
 - **Company pages only.** Founder and personal profiles are hidden everywhere (`SHOWN_KINDS` in
-  `core/constants/accounts.py`); rows made earlier are kept but never shown, analysed or reachable through the API.
+  `common/constants/accounts.py`); rows made earlier are kept but never shown, analysed or reachable through the API.
 - **Two roles per company:** one super admin (`companies.super_admin_id`, shown as "Owner") and any number of admins.
   In code the role is always called `superadmin`; "Owner" is only the label on screen.
 - **No profile publishing (tested).** Company pages only: since 2026-12-08 the app posts text, image, link and poll
@@ -151,15 +151,15 @@ These were decided by the product owner. Changing one is a product decision, not
 
 | I need to... | Put it in |
 |---|---|
-| Add an API endpoint | a view in `core/api/views/<area>.py` + a route in `core/api/urls.py` + the frontend's `lib/apiConfig.ts` |
+| Add an API endpoint | a view in `apps/*/views<area>.py` + a route in `apps/*/urls.py` + the frontend's `lib/apiConfig.ts` |
 | Accept a new request body or file row | a Pydantic class in `core/schemas/<area>.py` (the file named after the view); list it in `core/schemas/__init__.py` |
-| Add a fixed list of values (statuses, kinds...) | `core/constants/<topic>.py`; a field type for it in `core/schemas/fields.py` |
+| Add a fixed list of values (statuses, kinds...) | `common/constants/<topic>.py`; a field type for it in `common/fields.py` |
 | Add or change a table | `core/models/<area>.py`, export it from `core/models/__init__.py`, then `makemigrations` |
 | Calculate, decide, import, change state | a function in `core/services/...` |
 | Call LinkedIn, Microsoft or Claude | `core/integrations/...` (client code), called from a service |
-| Add a Claude feature | a new module in `core/services/ai/` using `core.integrations.claude` |
+| Add a Claude feature | a new module in `apps/ai/services/` using `apps.ai.claude` |
 | Check roles or account access | `require_superadmin()` / `check_account()` in the view |
-| Read a new environment variable | `core/conf.py` (app values) or `config/settings/base.py` (Django settings), plus `.env.example` |
+| Read a new environment variable | `common/conf.py` (app values) or `config/settings/base.py` (Django settings), plus `.env.example` |
 | Add something only for local testing or demos | `dev_tools/` |
 
 ## Recipe: a new endpoint
@@ -176,18 +176,18 @@ Example: `GET /api/posts/<id>/summary`.
        model_config = ConfigDict(extra="forbid")
        length: Literal["short", "long"] = "short"
    ```
-3. **View** (`core/api/views/<area>.py`):
+3. **View** (`apps/*/views<area>.py`):
    ```python
    @api_view(["POST"])
    def post_summary(request, post_id: int):
-       post = _get_post(post_id, request.user)   # 404 if the post's account isn't the person's company's
-       body = parse(SummaryIn, request.data)      # 422 with field errors if invalid
+       post = _get_post(post_id, request.user)  # 404 if the post's account isn't the person's company's
+       body = parse(SummaryIn, request.data)  # 422 with field errors if invalid
        return Response(summaries.post_summary(post, body.length))
    ```
    Company setup (team, pages, settings) also calls `require_superadmin(request.user)` first.
-4. **Route** in `core/api/urls.py`: `path("posts/<int:post_id>/summary", posts.post_summary)`.
-5. **Test** in `core/tests/test_<area>.py`: make pages with `make_account(...)` and call the endpoint inside
-   `with as_owner():` (`core/tests/factories.py`), or sign a real person in with `sign_in(APIClient(), user)`.
+4. **Route** in `apps/*/urls.py`: `path("posts/<int:post_id>/summary", posts.post_summary)`.
+5. **Test** in `tests/test_<area>.py`: make pages with `make_account(...)` and call the endpoint inside
+   `with as_owner():` (`tests/factories.py`), or sign a real person in with `sign_in(APIClient(), user)`.
 
 Every endpoint must check account access (`check_account`, or a getter that filters by `allowed_account_ids`).
 Hiding something in the UI is not access control.
@@ -212,13 +212,13 @@ Hiding something in the UI is not access control.
   (saved values, then presets); analytics, wording and Claude prompts (`ai/context.fill()`) read it. A test fails the build
   on "UAE", "Asia/Dubai" or "AED" outside the presets and the calendar's own dates.
 - **Time**: store UTC; dates, "today" and posting slots use the company's time zone and posting hours (its market
-  profile), set per request by `market.use_company()` (`core/common/timeutil.py`). API fields say `_local`, never a country.
+  profile), set per request by `market.use_company()` (`common/timeutil.py`). API fields say `_local`, never a country.
 - **Secrets** only in the environment or `.env` (never committed). New variables go in `.env.example` with a comment.
 - **Logging**: `log = logging.getLogger(__name__)`. Every line carries the request ID. Never log tokens, keys,
   emails or other personal data.
 - **Claude and LinkedIn calls** happen only when someone clicks something, never on page load. Every Claude call is
   stored as an `AIRun` with tokens and cost, and counts toward the daily limit.
-- **Tests replace external APIs** with `mock.patch` on the module function (e.g. `core.integrations.claude.configured`).
+- **Tests replace external APIs** with `mock.patch` on the module function (e.g. `apps.ai.claude.configured`).
   Tests never call real LinkedIn, Microsoft or Anthropic.
 - **Docs change with the code.** A change that adds, removes or renames an endpoint, setting, table or rule updates
   this file, `docs/auth.md`, `README.md` or `.env.example` in the same commit.

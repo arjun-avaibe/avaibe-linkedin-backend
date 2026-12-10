@@ -15,5 +15,5 @@ if "dev_tools" not in INSTALLED_APPS:
 
 DATABASES = {"default": dj_database_url.parse(os.getenv("TEST_DATABASE_URL", "sqlite:///test.sqlite3"))}
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]  # fast; tests only
-EMAIL_DOMAIN_CHECK = False  # no DNS lookups in tests (core/tests/test_email_sending.py tests the check itself)
+EMAIL_DOMAIN_CHECK = False  # no DNS lookups in tests (tests/test_email_sending.py tests the check itself)
 LOGGING = {**LOGGING, "root": {"handlers": ["console"], "level": "WARNING"}}

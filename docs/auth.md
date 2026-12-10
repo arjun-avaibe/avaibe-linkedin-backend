@@ -3,9 +3,9 @@
 How people sign in, how companies are kept apart, and how the tables relate.
 
 - Models: `core/models/{users,companies,auth_tokens,base}.py`
-- Logic: `core/services/auth/` (no HTTP), `core/services/settings_store.py`
-- HTTP: `core/auth/` (authentication, permissions, cookies), `core/api/views/{auth,team,companies,settings}.py`
-- Tests: `core/tests/test_auth_*.py` (roles, sign-in, sign-up, invitations, password reset, account deletion; shared set-up in `auth_base.py`), `core/tests/test_company_settings.py`
+- Logic: `apps/accounts/services/` (no HTTP), `apps/workspace/services/settings_store.py`
+- HTTP: `apps/accounts/auth/` (authentication, permissions, cookies), `apps/*/views{auth,team,companies,settings}.py`
+- Tests: `tests/test_auth_*.py` (roles, sign-in, sign-up, invitations, password reset, account deletion; shared set-up in `auth_base.py`), `tests/test_company_settings.py`
 - Migrations: `0022` to `0038` (listed at the end)
 
 **Two roles per company.** Each company has exactly one **super admin** (`companies.super_admin_id`, shown as "Owner" in
@@ -104,7 +104,7 @@ their id, `admin` for anyone else in the company, and none without a company. St
 
 `created_at`, `updated_at`, `created_by` and `updated_by` come from one abstract model, `core/models/base.py: Audited`.
 `users`, `companies` and `company_settings` all use it, so the definition is the same everywhere. Services fill
-`created_by` / `updated_by` with the acting person's `users.id` (`core/services/auth/audit.py: stamp()`). NULL means the
+`created_by` / `updated_by` with the acting person's `users.id` (`apps/accounts/services/audit.py: stamp()`). NULL means the
 system: a migration or a command.
 
 ### The super admin and the keys
@@ -115,7 +115,7 @@ system: a migration or a command.
   are their own `users.id`.
 - Someone without a company can only reach their own sign-in details, `POST /api/company`, and invitations sent to
   their email (`GET /api/auth/me` lists them; `POST /api/auth/invitations/<id>/accept` joins as an admin). Every
-  other endpoint answers 403 "Add your company first" (`core/auth/authentication.py: IsSignedIn`).
+  other endpoint answers 403 "Add your company first" (`apps/accounts/auth/authentication.py: IsSignedIn`).
 - Admins join through an invitation from the super admin (`auth_invitations.invited_by` = the super admin).
 - **Transfer ownership** (`POST /api/team/<id>/transfer-ownership`) changes `companies.super_admin_id` to the chosen
   admin in one transaction, under a row lock. The previous super admin becomes an admin in the same step.
@@ -128,7 +128,7 @@ system: a migration or a command.
 
   `created_*` never change after a row is created; `updated_*` record the last change, which is what they are for.
 - The super admin can't remove themselves or be removed: they transfer ownership first.
-- **Delete account** (Profile, `core/services/auth/account_deletion.py`): an admin's account is deleted and their work stays
+- **Delete account** (Profile, `apps/accounts/services/account_deletion.py`): an admin's account is deleted and their work stays
   (`created_by` becomes NULL). When the super admin deletes their account, the company goes too, whoever else is in
   it: its accounts and everything under them, knowledge, settings, invitations and uploaded post images. The other
   members are taken out of the company and signed out. Confirmed with the password and, for the super admin, the
@@ -217,23 +217,23 @@ Values of `revoked_reason`: `signed_out`, `signed_out_remotely`, `password_chang
 
 ## 8. How companies are kept apart
 
-- `allowed_account_ids()` (`core/auth/permissions.py`) returns only the accounts of the person's company. Every
+- `allowed_account_ids()` (`apps/accounts/auth/permissions.py`) returns only the accounts of the person's company. Every
   account-scoped endpoint goes through it, so posts, leads, analytics and AI runs are all limited to the company.
 - Knowledge sources carry `company_id`. "Applies to every account" means every account of that company.
 - Settings are per company (section 5).
 - Team, invitation, company and settings endpoints only ever reach the person's own company. No one in the app
   works across companies.
 - Super admin only: setting names (e.g. `ANTHROPIC_API_KEY`), the Claude key hint, and the company's AI usage and
-  cost. Admins get a plain message (`core/auth/permissions.py: for_viewer()`).
+  cost. Admins get a plain message (`apps/accounts/auth/permissions.py: for_viewer()`).
 
 ## 9. Links sent by email
 
-Email is sent over SMTP when `EMAIL_HOST` and `DEFAULT_FROM_EMAIL` are set (`core/services/auth/emails.py`). Without
+Email is sent over SMTP when `EMAIL_HOST` and `DEFAULT_FROM_EMAIL` are set (`apps/accounts/services/emails.py`). Without
 them, invitation links are shown to copy, and "Forgot password?" and "Create an account" are unavailable. In local
 development only (`DEBUG` on and no mail server), the reset and confirmation links are returned in the API reply as
-`dev_link` and shown on screen instead (`core.conf.dev_links`). Production always has `DEBUG` off.
+`dev_link` and shown on screen instead (`common.conf.dev_links`). Production always has `DEBUG` off.
 
-**Self-service sign-up** ("Create an account" on the sign-in page, `core/services/auth/signups.py`)
+**Self-service sign-up** ("Create an account" on the sign-in page, `apps/accounts/services/signups.py`)
 - Page 1: first name, surname, date of birth, gender, mobile number, email and password. The password is checked
   against the rules (including not being like the name or email) and hashed at once.
 - A confirmation link is emailed, valid 24 hours (`SIGNUP_VERIFY_HOURS`). Opening it confirms the email at once,
@@ -314,7 +314,7 @@ There is no endpoint to change a role: the only role change is a transfer of own
 | `SIGNIN_FAILURES_PER_IP` / `RESET_REQUESTS_PER_IP` / `SIGNUPS_PER_IP` | 20 / 10 / 10 | Limits per IP address (per lockout window / per hour / per hour) |
 | `SIGNUP_ENABLED` | `true` | Offer "Create an account" on the sign-in page |
 | `SIGNUP_VERIFY_HOURS` / `SIGNUP_EMAILS_PER_HOUR` | 24 / 3 | Confirmation link lifetime and limit per address |
-| `TRUSTED_PROXY_COUNT` | 0 (hosted: 4, set in `render.yaml`) | Proxies in front of the app. The visitor's address is read that many entries from the right of `X-Forwarded-For` (`core/auth/client_ip.py`). Too low: every visitor looks like the proxy and shares one limit. Too high: visitors can fake their address |
+| `TRUSTED_PROXY_COUNT` | 0 (hosted: 4, set in `render.yaml`) | Proxies in front of the app. The visitor's address is read that many entries from the right of `X-Forwarded-For` (`apps/accounts/auth/client_ip.py`). Too low: every visitor looks like the proxy and shares one limit. Too high: visitors can fake their address |
 | `BREVO_API_KEY`, `DEFAULT_FROM_EMAIL` | off | Invitation, sign-up confirmation and reset emails through Brevo's API over HTTPS (Render's free plan blocks SMTP). Takes priority over SMTP |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS` | off | The same emails over SMTP instead (hosts that allow it) |
 | `EMAIL_BACKEND` | SMTP | Development only: the console backend prints emails to the log instead of sending |

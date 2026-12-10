@@ -12,10 +12,10 @@ import getpass
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from apps.accounts.services import AuthError
+from apps.accounts.services.names import split_name
+from apps.accounts.services.passwords import set_password
 from core.models import Company, User
-from core.services.auth import AuthError
-from core.services.auth.names import split_name
-from core.services.auth.passwords import set_password
 
 
 class Command(BaseCommand):

@@ -7,17 +7,17 @@ Read this first, every time. The structure was set up deliberately; keep it that
 ## Where code goes
 
 - Layers, top to bottom: `api` → `auth`, `serializers` → `services` → `schemas` → `integrations` → `models` →
-  `common`, `conf`, `constants`. Imports only point down. **Tested** (`core/tests/test_architecture.py`).
-- Fixed values (formats, statuses, sources, roles, limits) are written once, in `core/constants/`, and imported from
+  `common`, `conf`, `constants`. Imports only point down. **Tested** (`tests/test_architecture.py`).
+- Fixed values (formats, statuses, sources, roles, limits) are written once, in `common/constants/`, and imported from
   there. Schemas live in one file per view; `core/schemas/__init__.py` says which class is where.
 - Views are thin: access check, `parse(Schema, ...)`, call a service, return. Logic, loops over rows and state
   changes go in `core/services/`. Services raise their own errors (`AuthError`, `PlannerError`, `LeadError`...),
   never `fail()`.
-- External APIs only in `core/integrations/`. Environment variables only in `core/conf.py` (**tested**).
+- External APIs only in `core/integrations/`. Environment variables only in `common/conf.py` (**tested**).
 - One place for each thing. Before writing a helper, search for an existing one; if two copies appear, merge them.
 - Development-only code lives in `dev_tools/`; `core` never imports it (**tested**).
 - No fixed market: a country, time zone, currency, industry or customer name is never written into the code. Read the
-  company's market profile (`core/services/market.py`); presets go in `core/constants/markets.py`; Claude prompts use
+  company's market profile (`apps/workspace/services/market.py`); presets go in `common/constants/markets.py`; Claude prompts use
   `context.fill()` placeholders (**tested**).
 
 ## Decisions that are not yours to change

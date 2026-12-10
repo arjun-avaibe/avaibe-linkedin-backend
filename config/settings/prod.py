@@ -11,7 +11,11 @@ from config.settings.base import env_bool, env_list, env_required
 DEBUG = False
 SECRET_KEY = env_required("DJANGO_SECRET_KEY")
 ALLOWED_HOSTS = env_list("ALLOWED_HOSTS") or [env_required("ALLOWED_HOSTS")]
-DATABASES = {"default": dj_database_url.parse(env_required("DATABASE_URL").replace("postgresql+psycopg://", "postgresql://"), conn_max_age=60, conn_health_checks=True)}
+DATABASES = {
+    "default": dj_database_url.parse(
+        env_required("DATABASE_URL").replace("postgresql+psycopg://", "postgresql://"), conn_max_age=60, conn_health_checks=True
+    )
+}
 
 # HTTPS: the host (Render) terminates TLS. Cookies are HTTPS-only unless COOKIE_SECURE=false is set on purpose.
 COOKIE_SECURE = env_bool("COOKIE_SECURE", True)
