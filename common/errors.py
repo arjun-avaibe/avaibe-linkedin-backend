@@ -7,9 +7,8 @@ catch it themselves.
 """
 
 from rest_framework import status
-from rest_framework.exceptions import APIException
+from rest_framework.exceptions import APIException, Throttled
 from rest_framework.response import Response
-from rest_framework.views import exception_handler as drf_exception_handler
 
 from common.exceptions import AuthError
 
@@ -27,8 +26,15 @@ def fail(status_code: int, detail) -> None:
 
 
 def exception_handler(exc, context):
+    # Imported here, not at the top: rest_framework.views loads DRF's settings, which import our authentication class,
+    # which (through the market profile and common.params) imports this module, a cycle when DRF is loaded first.
+    from rest_framework.views import exception_handler as drf_exception_handler
+
     if isinstance(exc, AuthError):
         return Response({"detail": exc.message, "code": exc.code}, status=exc.status)
+    if isinstance(exc, Throttled):
+        wait = f" in {int(exc.wait) + 1} seconds" if exc.wait is not None else " in a minute"
+        exc.detail = f"Too many requests. Try again{wait}."
     resp = drf_exception_handler(exc, context)
     if resp is not None and isinstance(exc, ApiError):
         resp.data = {"detail": exc.detail}

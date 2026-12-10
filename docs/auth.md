@@ -113,9 +113,11 @@ system: a migration or a command.
   `POST /api/v1/company`, which makes them its super admin. Page 2 can be skipped: "Add company" stays in the sidebar
   switcher and the profile menu until they add one. The person's own `created_by` and the company's `created_by`
   are their own `users.id`.
-- Someone without a company can only reach their own sign-in details, `POST /api/v1/company`, and invitations sent to
-  their email (`GET /api/v1/auth/me` lists them; `POST /api/v1/auth/invitations/<id>/accept` joins as an admin). Every
-  other endpoint answers 403 "Add your company first" (`apps/accounts/auth/authentication.py: IsSignedIn`).
+- Someone without a company can only reach their own sign-in details, `POST /api/v1/company`, invitations sent to
+  their email (`GET /api/v1/auth/me` lists them; `POST /api/v1/auth/invitations/<id>/accept` joins as an admin) and
+  the (empty) `GET /api/v1/accounts`. Those views are marked `@without_company()` (reads only:
+  `@without_company(reads_only=True)`); every other endpoint answers 403 "Add your company first"
+  (`apps/accounts/auth/authentication.py: IsSignedIn`). A new view is closed to them unless it is marked.
 - Admins join through an invitation from the super admin (`auth_invitations.invited_by` = the super admin).
 - **Transfer ownership** (`POST /api/v1/team/<id>/transfer-ownership`) changes `companies.super_admin_id` to the chosen
   admin in one transaction, under a row lock. The previous super admin becomes an admin in the same step.
@@ -294,7 +296,7 @@ development only (`DEBUG` on and no mail server), the reset and confirmation lin
 | `POST /api/v1/accounts` | super admin | Add a LinkedIn company page: its name and LinkedIn link (required; a company page, not a personal profile; each page once per company) |
 | `GET /api/v1/accounts/<id>/linkedin` | signed in | The page's LinkedIn connection and sync status (never the tokens) |
 | `POST /api/v1/accounts/<id>/linkedin/connect`, `POST .../linkedin/page`, `DELETE /api/v1/accounts/<id>/linkedin` | super admin | Connect the page to LinkedIn (returns LinkedIn's sign-in address), choose which of the member's pages it is, disconnect |
-| `POST /api/v1/accounts/<id>/linkedin/sync` | signed in | Sync the page's data now (`only_if_due`: only if the last attempt is over 6 hours old) |
+| `POST /api/v1/accounts/<id>/linkedin/sync` | signed in | Sync the page's data now, at most once an hour per page (429 when too soon; a failed sync can be retried at once). `only_if_due`: only if the last attempt is over 6 hours old |
 | `GET /api/v1/linkedin/usage` | signed in | The app's LinkedIn API calls today against its daily budget (counts only), calls per day, and the company's last sync |
 | `GET /api/linkedin/callback` | anyone, with a valid state | LinkedIn sends the browser back here; the state ties it to the owner who started (single use, 10 minutes) |
 | `GET /api/v1/settings` | signed in | The company's settings |

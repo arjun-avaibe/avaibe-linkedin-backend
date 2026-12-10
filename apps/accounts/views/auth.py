@@ -28,10 +28,11 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from apps.accounts.auth.authentication import current_from_request, enforce_csrf, user_from_token
+from apps.accounts.auth.authentication import current_from_request, enforce_csrf, user_from_token, without_company
 from apps.accounts.auth.client_ip import client_ip
 from apps.accounts.auth.cookies import ACCESS_COOKIE, REFRESH_COOKIE, clear_tokens, set_tokens
 from apps.accounts.auth.permissions import default_account_id
+from apps.accounts.auth.throttling import throttled
 from apps.accounts.serializers import (
     DeleteAccountSerializer,
     LoginSerializer,
@@ -125,6 +126,7 @@ def me(request):
 # ------------------------------------------------------------------ password sign-in and tokens
 
 
+@throttled("auth")
 @_public(["POST"])
 def login(request):
     body = validate(LoginSerializer, request.data)
@@ -160,6 +162,7 @@ def logout(request):
     return resp
 
 
+@without_company()
 @api_view(["POST"])
 def change_password(request):
     me = request.user
@@ -169,6 +172,7 @@ def change_password(request):
     return Response({"changed": True})
 
 
+@without_company()
 @api_view(["POST"])
 def delete_account(request):
     body = validate(DeleteAccountSerializer, request.data)
@@ -182,6 +186,7 @@ def delete_account(request):
 # ------------------------------------------------------------------ signed-in devices
 
 
+@without_company()
 @api_view(["GET"])
 def session_list(request):
     me = request.user
@@ -201,6 +206,7 @@ def session_list(request):
     )
 
 
+@without_company()
 @api_view(["DELETE"])
 def session_detail(request, session_id: str):
     """Sign one device out. Signing out this device is the regular sign-out (it also clears the cookies)."""
@@ -211,6 +217,7 @@ def session_detail(request, session_id: str):
     return Response(status=204)
 
 
+@without_company()
 @api_view(["POST"])
 def sessions_sign_out_others(request):
     me = request.user
@@ -226,6 +233,7 @@ def invitation(request):
     return Response({"email": inv.email, "company": inv.company.name})
 
 
+@throttled("auth")
 @_public(["POST"])
 def signup(request):
     body = validate(SignupSerializer, request.data)
@@ -250,6 +258,7 @@ def _signup_open():
         fail(403, "New accounts can only be created by invitation. Contact your administrator.")
 
 
+@throttled("auth")
 @_public(["POST"])
 def register(request):
     """Always the same reply when the details are acceptable, whether or not the email has an account."""
@@ -261,6 +270,7 @@ def register(request):
     return Response(_with_dev_link({"requested": True, "email": body["email"]}, link))
 
 
+@throttled("auth")
 @_public(["POST"])
 def register_confirm(request):
     _signup_open()
@@ -271,6 +281,7 @@ def register_confirm(request):
     return resp
 
 
+@without_company()
 @api_view(["POST"])
 def invitation_accept(request, invitation_id: int):
     """A signed-in person without a company accepts an invitation sent to their email."""
@@ -281,6 +292,7 @@ def invitation_accept(request, invitation_id: int):
 # ------------------------------------------------------------------ forgotten password
 
 
+@throttled("auth")
 @_public(["POST"])
 def password_reset_request(request):
     """Always the same reply, whether or not the email has an account."""
@@ -297,6 +309,7 @@ def password_reset_check(request):
     return Response({"email": reset.user.email})
 
 
+@throttled("auth")
 @_public(["POST"])
 def password_reset(request):
     body = validate(PasswordResetSerializer, request.data)

@@ -12,6 +12,14 @@ Read this before touching sign-in, company scoping, LinkedIn tokens, uploads, li
   `/api/v1/auth/` only). `Secure` in production (`COOKIE_SECURE`). Writes need the CSRF header.
 - **Limits on attempts**: 5 wrong passwords for one email lock it for 15 minutes; limits per network (IP) for failed
   sign-ins, reset requests and sign-ups. Emails and IPs are stored only as keyed HMAC hashes (`RateEvent`).
+- **Limits on bursts** (DRF throttling, `apps/accounts/auth/throttling.py`): views marked `@throttled("<scope>")`
+  allow a number of writes per minute, set in `DEFAULT_THROTTLE_RATES` (`config/settings/base.py`): `auth` 20 per
+  network for sign-in, sign-up and password reset; `ai` 20 per person for Claude calls; `import` 10 per person for
+  file imports. Over it: 429 "Too many requests. Try again in N seconds." Reads are never limited. The counts are in
+  each server process's memory, so they stop bursts; the lasting limits are the ones above, the daily AI caps and
+  the LinkedIn budget.
+- **Manual LinkedIn sync**: at most once an hour per page (`MANUAL_SYNC_EVERY`), counting automatic syncs, so the Sync
+  button can't use up the day's LinkedIn calls; a failed sync can be retried at once. Too soon: 429.
 - **Single-use links** (invitation, password reset, sign-up confirmation) are stored as hashes and expire.
 - **Microsoft sign-in** uses state, nonce and PKCE (`AuthFlow`).
 - **/admin** (database screens): staff only (`grant_staff`), with the app's lockout (`admin_backend.py`).
@@ -22,7 +30,12 @@ Read this before touching sign-in, company scoping, LinkedIn tokens, uploads, li
 - Every endpoint filters by the person's company: `allowed_account_ids(user)`, `check_account(...)`; company setup
   also needs `require_superadmin(user)`. Hiding a button is not access control.
 - Another company's page is a **404**, never a 403, so nobody can probe which pages exist.
-- Tests check that cross-company access fails.
+- **Tested for every route**: `tests/test_company_isolation.py` finds every `/api/v1/` route that takes an id, calls
+  each method as company A with company B's ids, expects 404 and checks B's rows are unchanged. A new route is
+  covered as soon as it exists; one with an id the test doesn't know fails until the id is added.
+- **People without a company** (they skipped that step of sign-up) reach only the views marked
+  `@without_company()` (`apps/accounts/auth/authentication.py`), not a list of URL prefixes. Everything else answers
+  403 "Add your company first".
 
 ## LinkedIn and other outside services
 

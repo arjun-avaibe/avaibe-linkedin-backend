@@ -86,8 +86,9 @@ avaibe-linkedin-backend/
 │   │   └── views/settings.py, urls.py, serializers.py (the Settings section serializers)
 │   ├── accounts/             People, sign-in and the company: users, passwords, sessions, invitations, sign-up,
 │   │   │                     Microsoft, company details and the team
-│   │   ├── auth/             Who is asking and what they may do: authentication.py (JWT cookie, IsSignedIn),
-│   │   │                     permissions.py (require_superadmin, check_account, allowed_account_ids),
+│   │   ├── auth/             Who is asking and what they may do: authentication.py (JWT cookie, IsSignedIn,
+│   │   │                     @without_company), permissions.py (require_superadmin, check_account,
+│   │   │                     allowed_account_ids), throttling.py (@throttled: limits on bursts of writes),
 │   │   │                     cookies.py, client_ip.py (visitor IP behind proxies), middleware.py, admin_backend.py
 │   │   ├── services/         tokens, signin, signups, sessions, invitations, resets, passwords, ratelimit, emails,
 │   │   │                     companies, team, account_deletion, addresses, names (re-exports AuthError from
@@ -261,6 +262,12 @@ linkedin_client → workspace → accounts → pages → brand → analytics →
   may not see (never 403 for those, so nobody can probe which pages exist).
 - **Every endpoint checks access**: `check_account(...)` or a getter filtered by `allowed_account_ids(user)`;
   company setup (team, pages, settings) also calls `require_superadmin(user)`. Hiding a button is not access control.
+  Check access **before** validating the body, so another company's id is a 404, not a 422. Every route that takes
+  an id is swept with another company's ids by `tests/test_company_isolation.py` (**tested**): a new kind of id in a
+  path must be added to its `b_ids()`.
+- **People without a company** reach only views marked `@without_company()`; everything else answers 403.
+- **Costly or sensitive writes are throttled**: put `@throttled("auth" | "ai" | "import")` above `@api_view`
+  (`apps/accounts/auth/throttling.py`); a new scope needs a rate in `DEFAULT_THROTTLE_RATES`.
 - **Times**: stored in UTC; dates, "today" and posting slots use the company's time zone (its market profile). A time
   sent without an offset is read as the company's local time (`LocalDateTimeField`).
 - **LinkedIn and Claude calls happen only when someone acts**, never on page load. Every Claude call is stored as an
@@ -294,6 +301,8 @@ Ask the product owner before touching any of these (history in [docs/DECISIONS.m
 | Send email | `django.core.mail` (Brevo backend in `services/email/brevo.py`) from a service |
 | Add a fixed list of values | `common/constants/<topic>.py`; a serializer field for it with `choice(...)` |
 | Check roles or page access | `require_superadmin()` / `check_account()` in the view |
+| Let a person without a company use a view | `@without_company()` above `@api_view` (`apps/accounts/auth/authentication.py`) |
+| Limit bursts on a costly endpoint | `@throttled("<scope>")` above `@api_view`; the rate in `DEFAULT_THROTTLE_RATES` |
 | Read a new environment variable | `common/conf.py` (app values) or `config/settings/base.py` (Django settings), plus `.env.example` and `docs/DEPLOYMENT.md` |
 | Add something only for local testing or demos | `dev_tools/` |
 

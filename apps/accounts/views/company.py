@@ -5,6 +5,7 @@ admin. A company is never visible to another company. The rules are in apps/acco
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
+from apps.accounts.auth.authentication import without_company
 from apps.accounts.auth.permissions import require_superadmin
 from apps.accounts.serializers import CompanyOutSerializer, CompanySerializer, CompanyUpdateSerializer, DeleteCompanySerializer
 from apps.accounts.services import account_deletion
@@ -18,6 +19,7 @@ def company_out(c: Company) -> dict:
     return CompanyOutSerializer(c).data
 
 
+@without_company()
 @api_view(["GET", "POST", "PUT"])
 def my_company(request):
     if request.method == "POST":

@@ -13,6 +13,9 @@ in the same commit as a route change.
 - **Roles:** *owner* = the company's super admin (`superadmin` in code). *signed in* = owner or admin.
 - **Scope:** every route only sees the signed-in person's company. A page (`account_id`) of another company is a 404.
 - **Errors:** `{"detail": "..."}`. Invalid input is 422 with `{"detail": [{"loc": ["field"], "msg": "..."}]}`.
+- **Too many requests:** 429 `{"detail": "Too many requests. Try again in N seconds."}` on sign-in, sign-up and
+  password reset (per network), Claude calls and file imports (per person). Only writes count. Rates:
+  `DEFAULT_THROTTLE_RATES` in `config/settings/base.py`.
 - **Input** is validated by the DRF serializers in `apps/<app>/serializers.py`.
 
 ## Platform (unversioned)
@@ -93,7 +96,7 @@ in the same commit as a route change.
 | DELETE | `/api/v1/accounts/<account_id>/linkedin` | owner | Disconnect |
 | POST | `/api/v1/accounts/<account_id>/linkedin/connect` | owner | Start connecting: returns LinkedIn's sign-in address |
 | POST | `/api/v1/accounts/<account_id>/linkedin/page` | owner | Choose which of the member's pages this is |
-| POST | `/api/v1/accounts/<account_id>/linkedin/sync` | signed in | Sync now (`only_if_due`: only if the last attempt is over 6 hours old) |
+| POST | `/api/v1/accounts/<account_id>/linkedin/sync` | signed in | Sync now, at most once an hour per page (429 when too soon; a failed sync can be retried at once). `only_if_due`: only if the last attempt is over 6 hours old |
 | GET | `/api/v1/linkedin/usage` | signed in | LinkedIn API calls today against the daily budget, per day, last sync |
 
 ## content: posts, planner, calendar (`apps/content`)

@@ -169,6 +169,9 @@ REST_FRAMEWORK = {
     # The API uses ?format= for the post format (image, video…); don't let DRF treat it as a renderer choice
     "URL_FORMAT_OVERRIDE": None,
     "UNAUTHENTICATED_USER": None,
+    # Bursts allowed on the views marked @throttled("<scope>") (apps/accounts/auth/throttling.py); writes only.
+    # auth: per network, not signed in. ai, import: per person.
+    "DEFAULT_THROTTLE_RATES": {"auth": "20/min", "ai": "20/min", "import": "10/min"},
 }
 
 # Logs go to stdout (the host collects them). Every line carries the request ID, so one request's lines can be

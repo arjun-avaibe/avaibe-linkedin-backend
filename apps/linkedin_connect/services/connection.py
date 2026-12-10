@@ -29,6 +29,7 @@ from common.constants.linkedin import (
     CONNECT_TTL,
     FULL,
     MANUAL,
+    MANUAL_SYNC_EVERY,
     POST_SCOPE,
     QUICK,
     READ_ROLES,
@@ -291,6 +292,18 @@ def start_sync(account: Account, only_if_due: bool = False, inline: bool = False
     else:
         transaction.on_commit(lambda: launch(conn.id, trigger))
     return True
+
+
+def start_manual_sync(account: Account) -> bool:
+    """Sync now, because someone pressed Sync: at most once per MANUAL_SYNC_EVERY per page, counting automatic syncs
+    too, so the button can't use up the day's LinkedIn calls. A failed last sync can be retried at once."""
+    conn = PageConnection.objects.filter(account=account).only("sync_status", "sync_started_at").first()
+    if conn and conn.sync_started_at and conn.sync_status != SYNC_FAILED:
+        wait = as_utc(conn.sync_started_at) + MANUAL_SYNC_EVERY - now_utc()
+        if wait.total_seconds() > 0:
+            minutes = int(wait.total_seconds() // 60) + 1
+            raise LinkedInError("too_soon", f"This page was synced less than an hour ago. You can sync it again in {minutes} minutes.", 429)
+    return start_sync(account)
 
 
 def launch(conn_id: int, trigger: str) -> None:

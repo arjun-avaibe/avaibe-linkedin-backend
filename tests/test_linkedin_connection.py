@@ -191,7 +191,15 @@ class PageConnectionTests(TestCase):
         self.assertEqual(admin.post(f"/api/v1/accounts/{self.acc.id}/linkedin/connect").status_code, 403)
         self.connect()
         self.assertEqual(admin.delete(f"/api/v1/accounts/{self.acc.id}/linkedin").status_code, 403)
-        self.assertEqual(admin.post(f"/api/v1/accounts/{self.acc.id}/linkedin/sync", {}, format="json").status_code, 200)
+        # Admins may press Sync, at most once an hour per page (connecting has just synced it)
+        sync_url = f"/api/v1/accounts/{self.acc.id}/linkedin/sync"
+        r = admin.post(sync_url, {}, format="json")
+        self.assertEqual(r.status_code, 429)
+        self.assertIn("less than an hour ago", r.json()["detail"])
+        PageConnection.objects.update(sync_started_at=now_utc() - timedelta(minutes=61))
+        self.assertEqual(admin.post(sync_url, {}, format="json").status_code, 200)
+        PageConnection.objects.update(sync_status=SYNC_FAILED)  # a failed sync can be retried at once
+        self.assertEqual(admin.post(sync_url, {}, format="json").status_code, 200)
         other = make_account(company=self._other_company(), name="Other", kind="company")
         self.assertEqual(admin.get(f"/api/v1/accounts/{other.id}/linkedin").status_code, 404)
         r = self.client_for(self.owner).delete(f"/api/v1/accounts/{self.acc.id}/linkedin")

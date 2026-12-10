@@ -11,6 +11,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from apps.accounts.auth.permissions import check_account
+from apps.accounts.auth.throttling import throttled
 from apps.ingestion.services.imports import plan_excel
 from common.errors import fail
 from common.params import int_param
@@ -23,6 +24,7 @@ def template(request):
     return resp
 
 
+@throttled("import")
 @api_view(["POST"])
 def import_plan(request):
     user = request.user

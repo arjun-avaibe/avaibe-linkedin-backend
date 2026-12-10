@@ -27,6 +27,9 @@ CONNECT_TTL = timedelta(minutes=10)
 # The app syncs a page when someone opens it and the last sync is older than this
 SYNC_EVERY = timedelta(hours=6)
 
+# Someone pressing Sync can sync a page at most this often (a failed sync can be retried at once)
+MANUAL_SYNC_EVERY = timedelta(hours=1)
+
 # A sync that hasn't finished after this long is treated as stopped (the server restarted mid-way)
 SYNC_STALE = timedelta(minutes=15)
 

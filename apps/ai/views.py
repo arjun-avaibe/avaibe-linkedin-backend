@@ -6,6 +6,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from apps.accounts.auth.permissions import check_account, for_viewer
+from apps.accounts.auth.throttling import throttled
 from apps.ai import claude
 from apps.ai.serializers import (
     AIRunSerializer,
@@ -36,6 +37,7 @@ def _account(user, account_id: int) -> Account:
     return Account.objects.get(id=account_id)
 
 
+@throttled("ai")
 @api_view(["GET", "POST"])
 def ideas(request):
     user = request.user
@@ -63,6 +65,7 @@ def ideas(request):
     return Response(_run_out(run), status=201)
 
 
+@throttled("ai")
 @api_view(["GET", "POST"])
 def brand_trends(request):
     """Brand trends from the web (Claude + web search): read the latest run, or start a new one."""
@@ -91,6 +94,7 @@ def brand_trends(request):
     return Response(_run_out(run), status=201)
 
 
+@throttled("ai")
 @api_view(["POST"])
 def idea_to_draft(request, run_id: int, index: int):
     """Create a Publishing draft from a post idea's caption (it still needs approval)."""
@@ -119,6 +123,7 @@ def idea_to_draft(request, run_id: int, index: int):
     return Response({"planned_id": p.id}, status=201)
 
 
+@throttled("ai")
 @api_view(["GET", "POST"])
 def post_assist(request):
     """GET: is Claude connected, and how many analyses are left today. POST: analyse a draft (only on click)."""
@@ -146,6 +151,7 @@ def post_assist(request):
     return Response(_run_out(run), status=201)
 
 
+@throttled("ai")
 @api_view(["GET", "POST"])
 def post_chat(request):
     """GET: is Claude connected, messages left today. POST: one chat turn (only when someone clicks Start or sends)."""
@@ -193,6 +199,7 @@ def _attachment(request) -> dict | None:
     return ai_assist.read_attachment(upload) if upload else None
 
 
+@throttled("ai")
 @api_view(["POST"])
 def compare_posts(request):
     """Compare posts → Ask AI why (only on click)."""

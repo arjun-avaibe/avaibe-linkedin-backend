@@ -65,7 +65,10 @@ def choose_page(request, account_id: int):
 def sync(request, account_id: int):
     account = _account(request, account_id)
     body = validate(SyncSerializer, request.data)
-    _run(li.start_sync, account, body["only_if_due"])
+    if body["only_if_due"]:
+        _run(li.start_sync, account, True)
+    else:
+        _run(li.start_manual_sync, account)
     return Response(li.status(account))
 
 

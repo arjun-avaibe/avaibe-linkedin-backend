@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from rest_framework.authentication import BaseAuthentication, CSRFCheck
 from rest_framework.exceptions import PermissionDenied
-from rest_framework.permissions import BasePermission
+from rest_framework.permissions import SAFE_METHODS, BasePermission
 
 from apps.accounts.auth.cookies import ACCESS_COOKIE
 from apps.accounts.services import AuthError, tokens
@@ -30,6 +30,10 @@ class CurrentUser:
     _accounts: list[int] | None = field(default=None, repr=False)
 
     is_authenticated = True  # for DRF
+
+    @property
+    def pk(self) -> int:  # DRF's throttling counts signed-in requests per user.pk
+        return self.id
 
     @property
     def is_superadmin(self) -> bool:
@@ -88,10 +92,16 @@ class AppAuthentication(BaseAuthentication):
         return "Cookie"  # makes DRF answer 401 (not 403) when nobody is signed in
 
 
-# What someone without a company yet (they skipped that step of sign-up) can reach: their own sign-in details,
-# adding a company or accepting an invitation, and the (empty) list of accounts the app loads on every page.
-WITHOUT_COMPANY = ("/api/v1/auth/", "/api/v1/company")
-WITHOUT_COMPANY_READ = ("/api/v1/accounts",)
+def without_company(*, reads_only: bool = False):
+    """Let a signed-in person who has no company yet (they skipped that step of sign-up) use this DRF view: their own
+    sign-in details, adding a company, accepting an invitation, and the (empty) page list the app loads everywhere.
+    reads_only: only GET. Every other view answers 403 "Add your company first" to them. Put it above @api_view."""
+
+    def mark(view):
+        view.cls.without_company = "reads" if reads_only else "all"
+        return view
+
+    return mark
 
 
 class IsSignedIn(BasePermission):
@@ -102,9 +112,8 @@ class IsSignedIn(BasePermission):
         if not isinstance(user, CurrentUser):
             return False
         if user.company_id is None:
-            path = request.path
-            reachable = path.startswith(WITHOUT_COMPANY) or (request.method == "GET" and path in WITHOUT_COMPANY_READ)
-            if not reachable:
+            allowed = getattr(view, "without_company", None)
+            if not (allowed == "all" or (allowed == "reads" and request.method in SAFE_METHODS)):
                 self.message = "Add your company first"
                 return False
         return True

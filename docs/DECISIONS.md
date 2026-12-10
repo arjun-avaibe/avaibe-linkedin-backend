@@ -3,6 +3,20 @@
 Confirmed decisions, newest first. Add one here when the product owner decides something that shapes the code. A
 decision marked **owner** is changed only by the product owner.
 
+## 2026-12-11: Access checks that can't be forgotten
+
+- **People without a company** are let in by a marker on each view (`@without_company()`), not by matching URL
+  prefixes. A new view is closed to them by default; a moved route can't open by accident.
+- **Every route with an id is swept** with another company's ids (`tests/test_company_isolation.py`), found from the
+  URL configuration, so new routes are covered without anyone remembering to add a test. It found one view that
+  validated the body before checking access (editing a page); fixed.
+- **Throttling** (DRF, per process memory) on sign-in, sign-up, password reset, Claude calls and imports, writes
+  only. It stops bursts; the lasting limits stay in the database (`RateEvent`, `AIRun`, `SyncRun`). A shared cache
+  (Redis) was not added: it would be a new service for little gain at this size.
+- **Manual LinkedIn sync at most once an hour per page**, counting automatic syncs; a failed sync can be retried.
+- `common/errors.py` imports DRF's view helpers inside the handler, which breaks an import cycle that appeared when
+  DRF's views were loaded before our code (any tool importing `rest_framework.views` first).
+
 ## 2026-12-11: Clean app boundaries
 
 - **A brand app.** The company knowledge base, each page's shared documents (checklist, competitors) and the content

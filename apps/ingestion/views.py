@@ -12,6 +12,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from apps.accounts.auth.permissions import check_account
+from apps.accounts.auth.throttling import throttled
 from apps.ingestion.services.imports import linkedin_export
 from apps.ingestion.services.imports.csv_import import TEMPLATE_COLUMNS, import_row
 from common.errors import fail
@@ -59,6 +60,7 @@ def template(request):
     return resp
 
 
+@throttled("import")
 @api_view(["POST"])
 def import_linkedin_export(request):
     """One or more files exported from LinkedIn page analytics (content, followers, visitors).
@@ -88,6 +90,7 @@ def import_linkedin_export(request):
     return Response({"account": account.name, "files": results})
 
 
+@throttled("import")
 @api_view(["POST"])
 def import_csv(request):
     user = request.user
