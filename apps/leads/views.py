@@ -6,49 +6,19 @@ from rest_framework.response import Response
 
 from apps.accounts.auth.permissions import allowed_account_ids, check_account
 from apps.leads import services as lead_service
-from apps.leads.schemas import LeadIn
+from apps.leads.serializers import LeadInSerializer, LeadSerializer
 from common.errors import NO_CONTENT, fail
-from common.params import int_param, parse
-from common.timeutil import as_utc, to_local
+from common.params import int_param, validate
 from core.models import Lead
 
 
 def _out(x: Lead) -> dict:
-    p = x.post
-    return {
-        "id": x.id,
-        "account_id": x.account_id,
-        "received_on": x.received_on.isoformat(),
-        "source": x.source,
-        "post_id": x.post_id,
-        "post_title": lead_service.post_title(p),
-        "post_topic": p.topic if p else None,
-        "post_format": p.format if p else None,
-        "post_date": to_local(as_utc(p.published_at)).date().isoformat() if p else None,
-        "company": x.company,
-        "industry": x.industry,
-        "in_target_market": x.in_target_market,
-        "role": x.role,
-        "decision_maker": x.decision_maker,
-        "service": x.service,
-        "stage": x.stage,
-        "value": float(x.value) if x.value is not None else None,
-        "closed_on": x.closed_on.isoformat() if x.closed_on else None,
-        "notes": x.notes,
-        "how_heard": x.how_heard,
-        "utm_source": x.utm_source,
-        "utm_medium": x.utm_medium,
-        "utm_campaign": x.utm_campaign,
-        "replied_at": as_utc(x.replied_at).isoformat() if x.replied_at else None,
-        "qualified": x.qualified,
-        "is_qualified": lead_service.is_qualified(x),
-        "updated_at": as_utc(x.updated_at).isoformat(),
-    }
+    return LeadSerializer(x).data
 
 
-def _save(x: Lead, body: LeadIn, user) -> Response:
+def _save(x: Lead, body: dict, user) -> dict:
     try:
-        lead_service.apply(x, body.model_dump(exclude={"account_id"}), allowed_account_ids(user))
+        lead_service.apply(x, {k: v for k, v in body.items() if k != "account_id"}, allowed_account_ids(user))
     except lead_service.LeadError as e:
         fail(422, str(e))
     x.save()
@@ -66,13 +36,13 @@ def _get(user, lead_id: int) -> Lead:
 def leads(request):
     user = request.user
     if request.method == "POST":
-        body = parse(LeadIn, request.data)
-        check_account(user, body.account_id)
-        return Response(_save(Lead(account_id=body.account_id), body, user), status=201)
+        body = validate(LeadInSerializer, request.data)
+        check_account(user, body["account_id"])
+        return Response(_save(Lead(account_id=body["account_id"]), body, user), status=201)
 
     account_id = int_param(request, "account_id", required=True)
     check_account(user, account_id)
-    return Response([_out(x) for x in Lead.objects.filter(account_id=account_id).select_related("post")])
+    return Response(LeadSerializer(Lead.objects.filter(account_id=account_id).select_related("post"), many=True).data)
 
 
 @api_view(["PUT", "DELETE"])
@@ -82,8 +52,8 @@ def lead_detail(request, lead_id: int):
     if request.method == "DELETE":
         x.delete()
         return Response(status=NO_CONTENT)
-    body = parse(LeadIn, request.data)
-    if body.account_id != x.account_id:
+    body = validate(LeadInSerializer, request.data)
+    if body["account_id"] != x.account_id:
         fail(422, "Leads cannot be moved to another account")
     return Response(_save(x, body, user))
 

@@ -8,24 +8,18 @@ from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 
 from apps.accounts.auth.permissions import allowed_account_ids, check_account
-from apps.recommendations.schemas import DecisionIn, VerdictIn
+from apps.recommendations.serializers import DecisionSerializer, SuggestionDecisionSerializer, VerdictSerializer
 from apps.recommendations.services import decisions as suggestion_decisions
 from apps.recommendations.services import tracking as suggestion_tracking
-from common.params import int_param, parse
-from common.timeutil import as_utc, now_utc
+from common.params import int_param, validate
+from common.timeutil import now_utc
 from core.models import SuggestionDecision, SuggestionRecord
 
 LATER_DAYS = 7  # "Later" hides an item for a week, then it comes back
 
 
 def _out(d: SuggestionDecision) -> dict:
-    return {
-        "key": d.key,
-        "status": d.status,
-        "until": as_utc(d.until).isoformat() if d.until else None,
-        "decided_by": d.decided_by.email if d.decided_by_id else None,
-        "updated_at": as_utc(d.updated_at).isoformat(),
-    }
+    return SuggestionDecisionSerializer(d).data
 
 
 @api_view(["GET", "PUT"])
@@ -38,19 +32,20 @@ def decisions(request):
         suggestion_decisions.tidy(account_id)
         return Response([_out(d) for d in SuggestionDecision.objects.filter(account_id=account_id)])
 
-    body = parse(DecisionIn, request.data)
-    check_account(user, body.account_id)
-    previous = SuggestionDecision.objects.filter(account_id=body.account_id, key=body.key).values_list("status", flat=True).first()
-    suggestion_tracking.record_decision(body.account_id, body.key, previous, body.status, user.id, body.title, body.area)
-    if body.status is None:
-        SuggestionDecision.objects.filter(account_id=body.account_id, key=body.key).delete()
-        return Response({"key": body.key, "status": None})
+    body = validate(DecisionSerializer, request.data)
+    account_id, key, status = body["account_id"], body["key"], body["status"]
+    check_account(user, account_id)
+    previous = SuggestionDecision.objects.filter(account_id=account_id, key=key).values_list("status", flat=True).first()
+    suggestion_tracking.record_decision(account_id, key, previous, status, user.id, body["title"], body["area"])
+    if status is None:
+        SuggestionDecision.objects.filter(account_id=account_id, key=key).delete()
+        return Response({"key": key, "status": None})
     d, _ = SuggestionDecision.objects.update_or_create(
-        account_id=body.account_id,
-        key=body.key,
+        account_id=account_id,
+        key=key,
         defaults={
-            "status": body.status,
-            "until": now_utc() + timedelta(days=LATER_DAYS) if body.status == "later" else None,
+            "status": status,
+            "until": now_utc() + timedelta(days=LATER_DAYS) if status == "later" else None,
             "decided_by_id": user.id,
         },
     )
@@ -72,6 +67,6 @@ def record(request, record_id: int):
     if rec is None:
         raise NotFound("Not found")
     check_account(request.user, rec.account_id)
-    body = parse(VerdictIn, request.data)
-    rec = suggestion_tracking.set_verdict(rec, body.verdict, body.note, request.user.id)
+    body = validate(VerdictSerializer, request.data)
+    rec = suggestion_tracking.set_verdict(rec, body["verdict"], body["note"], request.user.id)
     return Response(suggestion_tracking.record_out(rec))

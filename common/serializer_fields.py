@@ -4,8 +4,20 @@ common/constants; the cleaning rules (email, phone, LinkedIn link, names) are in
 from rest_framework import serializers
 
 from common.constants.people import NAME_MAX_LENGTH, PASSWORD_MAX_LENGTH
-from common.fields import _required_name, clean_email, clean_phone, required_linkedin_company_url
-from common.timeutil import from_local
+from common.fields import clean_email, clean_phone, required_linkedin_company_url, required_name
+from common.timeutil import as_utc, from_local
+
+
+class StrictSerializer(serializers.Serializer):
+    """Refuses fields it doesn't know (also in nested serializers), so a misspelt field is an error instead of being
+    silently ignored."""
+
+    def to_internal_value(self, data):
+        if isinstance(data, dict):
+            extra = sorted(set(data) - set(self.fields))
+            if extra:
+                raise serializers.ValidationError({k: ["Extra inputs are not permitted"] for k in extra})
+        return super().to_internal_value(data)
 
 
 def _as_drf(rule):
@@ -43,7 +55,7 @@ class PersonNameField(serializers.CharField):
         super().__init__(max_length=NAME_MAX_LENGTH, **kwargs)
 
     def to_internal_value(self, data):
-        return _as_drf(_required_name)(super().to_internal_value(data))
+        return _as_drf(required_name)(super().to_internal_value(data))
 
 
 class PhoneField(serializers.CharField):
@@ -105,3 +117,28 @@ class OptionalTextField(serializers.CharField):
     def run_validation(self, data=serializers.empty):
         value = super().run_validation(data)
         return (value.strip() or None) if isinstance(value, str) else value
+
+
+class IsoDateTimeField(serializers.Field):
+    """A stored time as ISO 8601 in UTC with an explicit offset ("2026-12-01T10:00:00+00:00")."""
+
+    def __init__(self, **kwargs):
+        super().__init__(read_only=True, **kwargs)
+
+    def to_representation(self, value):
+        return as_utc(value).isoformat()
+
+
+class RawTextField(serializers.CharField):
+    """Text kept exactly as sent (no trimming), like a plain `str`: blank is allowed unless a minimum length is set."""
+
+    def __init__(self, max_length: int, **kwargs):
+        kwargs.setdefault("allow_blank", not kwargs.get("min_length"))
+        super().__init__(max_length=max_length, trim_whitespace=False, **kwargs)
+
+
+class NullableTextField(RawTextField):
+    """Optional text kept as sent; missing means None. (OptionalTextField also trims and turns blank into None.)"""
+
+    def __init__(self, max_length: int, **kwargs):
+        super().__init__(max_length, required=False, allow_null=True, allow_blank=True, default=None, **kwargs)

@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from apps.content.schemas.posts import PostIn, SnapshotIn
+from apps.content.serializers import PostSerializer, SnapshotInSerializer, validate_row
 from common.constants.posts import CHECKPOINT_HOURS, METRIC_FIELDS
 from common.timeutil import now_utc
 from core.models import Post, Snapshot
@@ -39,24 +39,26 @@ def _dt(v: str) -> datetime:
 
 
 def import_row(row: dict, account_id: int) -> tuple[str, bool]:
-    """Returns ('created'|'updated', snapshot_saved). Raises ValueError/ValidationError/KeyError on bad rows."""
-    post_in = PostIn(
-        account_id=account_id,
-        post_url=row.get("post_url") or None,
-        published_at=_dt(row["published_at_local"]),
-        format=row["format"].strip().lower(),
-        topic=row.get("topic"),
-        industry=row.get("industry"),
-        keywords=_split(row.get("keywords", "")),
-        cta=row.get("cta"),
-        hashtags=_split(row.get("hashtags", ""), on_spaces=True),
-        author=row.get("author"),
-        caption=row.get("caption") or None,
+    """Returns ('created'|'updated', snapshot_saved). Raises ValueError/KeyError on bad rows."""
+    data = validate_row(
+        PostSerializer,
+        dict(
+            account_id=account_id,
+            post_url=row.get("post_url") or None,
+            published_at=_dt(row["published_at_local"]),
+            format=row["format"].strip().lower(),
+            topic=row.get("topic"),
+            industry=row.get("industry"),
+            keywords=_split(row.get("keywords", "")),
+            cta=row.get("cta"),
+            hashtags=_split(row.get("hashtags", ""), on_spaces=True),
+            author=row.get("author"),
+            caption=row.get("caption") or None,
+        ),
     )
-    post = Post.objects.filter(post_url=post_in.post_url).first() if post_in.post_url else None
+    post = Post.objects.filter(post_url=data["post_url"]).first() if data["post_url"] else None
     if post and post.account_id != account_id:
         raise ValueError("This post URL belongs to a different account")
-    data = post_in.model_dump()
     data["time_known"] = True  # the CSV template always carries a time
     if post is None:
         post = Post.objects.create(**data)
@@ -72,11 +74,13 @@ def import_row(row: dict, account_id: int) -> tuple[str, bool]:
         return outcome, False
     if cp not in CHECKPOINT_HOURS:
         raise ValueError(f"checkpoint must be one of {list(CHECKPOINT_HOURS)}")
-    snap_in = SnapshotIn(
-        captured_at=_dt(row["captured_at_local"]) if row.get("captured_at_local") else None,
-        **{f: _int(row.get(f)) for f in METRIC_FIELDS},
+    data = validate_row(
+        SnapshotInSerializer,
+        {
+            "captured_at": _dt(row["captured_at_local"]) if row.get("captured_at_local") else None,
+            **{f: _int(row.get(f)) for f in METRIC_FIELDS},
+        },
     )
-    data = snap_in.model_dump()
     data["captured_at"] = data["captured_at"] or now_utc()
     Snapshot.objects.update_or_create(post=post, checkpoint=cp, defaults=data)
     return outcome, True

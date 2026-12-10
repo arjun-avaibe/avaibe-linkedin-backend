@@ -11,9 +11,8 @@ import re
 from datetime import date, datetime, time, timedelta
 
 from django.db import transaction
-from pydantic import ValidationError
 
-from apps.content.schemas.planner import PlannedPostIn
+from apps.content.serializers import PlannedPostInSerializer, RowError, planned_fields, validate_row
 from common.constants.posts import GOALS as GOAL_LABELS
 from common.timeutil import as_utc, from_local, now_utc
 from core.models import PlannedPost
@@ -280,9 +279,9 @@ def _check(row: dict) -> tuple[dict | None, list[str]]:
     return body, []
 
 
-def _friendly(e: ValidationError) -> list[str]:
+def _friendly(e: RowError) -> list[str]:
     out = []
-    for err in e.errors():
+    for err in e.errors:
         where = ".".join(str(x) for x in err.get("loc", ()) if x != "details")
         out.append(f"{where.replace('_', ' ').capitalize()}: {err.get('msg', 'not valid')}" if where else err.get("msg", "Not valid"))
     return out
@@ -357,7 +356,7 @@ def build_template() -> bytes:
 
 
 def review_rows(upload, account_id: int) -> tuple[list[dict], list]:
-    """Check every row. Returns (one result per row for the screen, the rows ready to save as PlannedPostIn)."""
+    """Check every row. Returns (one result per row for the screen, the rows ready to save)."""
     existing = {
         (p.caption.strip(), as_utc(p.scheduled_at).isoformat() if p.scheduled_at else None)
         for p in PlannedPost.objects.filter(account_id=account_id).only("caption", "scheduled_at")
@@ -369,12 +368,12 @@ def review_rows(upload, account_id: int) -> tuple[list[dict], list]:
         parsed = None
         if body:
             try:
-                parsed = PlannedPostIn.model_validate({**body, "account_id": account_id})
-            except ValidationError as e:
+                parsed = planned_fields(validate_row(PlannedPostInSerializer, {**body, "account_id": account_id}))
+            except RowError as e:
                 problems = _friendly(e)
         status = "error" if problems else "ready"
         if parsed:
-            key = (parsed.caption.strip(), as_utc(parsed.scheduled_at).isoformat() if parsed.scheduled_at else None)
+            key = (parsed["caption"].strip(), as_utc(parsed["scheduled_at"]).isoformat() if parsed["scheduled_at"] else None)
             if key in existing:
                 status, problems = "duplicate", ["Already planned in the app (same text and time), so it's skipped"]
             elif key in seen:
@@ -387,10 +386,10 @@ def review_rows(upload, account_id: int) -> tuple[list[dict], list]:
                 "row": row_no,
                 "status": status,
                 "problems": problems,
-                "format": parsed.format if parsed else _text(row.get("format")).lower() or None,
-                "goal": parsed.goal if parsed else None,
-                "scheduled_at": as_utc(parsed.scheduled_at).isoformat() if parsed and parsed.scheduled_at else None,
-                "caption": (parsed.caption if parsed else _text(row.get("caption")))[:120],
+                "format": parsed["format"] if parsed else _text(row.get("format")).lower() or None,
+                "goal": parsed["goal"] if parsed else None,
+                "scheduled_at": as_utc(parsed["scheduled_at"]).isoformat() if parsed and parsed["scheduled_at"] else None,
+                "caption": (parsed["caption"] if parsed else _text(row.get("caption")))[:120],
             }
         )
     return results, ready
@@ -401,8 +400,6 @@ def save_drafts(ready: list) -> list[PlannedPost]:
     created = []
     if ready:
         with transaction.atomic():
-            for body in ready:
-                data = body.model_dump(exclude={"details"})
-                data["details"] = body.stored_details()
+            for data in ready:
                 created.append(PlannedPost.objects.create(**data, status="draft"))
     return created

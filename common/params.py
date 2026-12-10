@@ -19,13 +19,15 @@ def parse(schema: type[M], data) -> M:
         fail(422, [{"loc": list(err.get("loc", ())), "msg": err.get("msg", "Invalid value")} for err in e.errors()])
 
 
-def _flatten(errors, loc: list) -> list[dict]:
+def flatten_errors(errors, loc: list | None = None) -> list[dict]:
+    """DRF's nested error dict as the [{"loc": [...], "msg": "..."}] list the React app reads."""
+    loc = loc or []
     if isinstance(errors, dict):
-        return [e for k, v in errors.items() for e in _flatten(v, [*loc, k] if k != "non_field_errors" else loc)]
+        return [e for k, v in errors.items() for e in flatten_errors(v, [*loc, k] if k != "non_field_errors" else loc)]
     if isinstance(errors, list):
         if all(not isinstance(x, (dict, list)) for x in errors):
             return [{"loc": loc, "msg": str(x)} for x in errors]
-        return [e for i, v in enumerate(errors) for e in _flatten(v, [*loc, i])]
+        return [e for i, v in enumerate(errors) for e in flatten_errors(v, [*loc, i])]
     return [{"loc": loc, "msg": str(errors)}]
 
 
@@ -36,7 +38,7 @@ def validate(serializer_class, data, **kwargs) -> dict:
         fail(422, "Expected a JSON object")
     s = serializer_class(data=data, **kwargs)
     if not s.is_valid():
-        fail(422, _flatten(s.errors, []))
+        fail(422, flatten_errors(s.errors, []))
     return s.validated_data
 
 

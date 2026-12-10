@@ -16,13 +16,4 @@
 Nothing here knows about HTTP: views in apps/accounts/views.py turn these results into cookies and responses.
 """
 
-
-class AuthError(Exception):
-    """Something about a sign-in, token or invitation is wrong. `code` is stable (the app and tests match on it),
-    the message is safe to show to the person."""
-
-    def __init__(self, code: str, message: str, status: int = 400):
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.status = status
+from common.exceptions import AuthError as AuthError  # defined in common so the error handler needs no app import

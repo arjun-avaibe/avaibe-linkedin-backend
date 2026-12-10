@@ -32,13 +32,22 @@ from apps.accounts.auth.authentication import current_from_request, enforce_csrf
 from apps.accounts.auth.client_ip import client_ip
 from apps.accounts.auth.cookies import ACCESS_COOKIE, REFRESH_COOKIE, clear_tokens, set_tokens
 from apps.accounts.auth.permissions import default_account_id
-from apps.accounts.schemas.signin import DeleteAccountIn, LoginIn, PasswordChangeIn, PasswordResetIn, PasswordResetRequestIn
-from apps.accounts.schemas.signup import RegisterIn, SignupIn, TokenIn
+from apps.accounts.serializers import (
+    DeleteAccountSerializer,
+    LoginSerializer,
+    PasswordChangeSerializer,
+    PasswordResetRequestSerializer,
+    PasswordResetSerializer,
+    RegisterSerializer,
+    SignupSerializer,
+    TokenSerializer,
+    personal_details,
+)
 from apps.accounts.services import AuthError, account_deletion, invitations, microsoft, resets, sessions, signin, signups, tokens
 from apps.workspace.services import market
 from common.conf import FRONTEND_URL, dev_links, email_configured, microsoft_configured, signup_enabled
 from common.errors import fail
-from common.params import parse
+from common.params import validate
 from common.timeutil import as_utc
 from core.models import User
 
@@ -118,8 +127,8 @@ def me(request):
 
 @_public(["POST"])
 def login(request):
-    body = parse(LoginIn, request.data)
-    issued = signin.sign_in(body.email, body.password, _ua(request), client_ip(request))
+    body = validate(LoginSerializer, request.data)
+    issued = signin.sign_in(body["email"], body["password"], _ua(request), client_ip(request))
     resp = Response({"signed_in": True})
     set_tokens(resp, issued)
     return resp
@@ -154,16 +163,16 @@ def logout(request):
 @api_view(["POST"])
 def change_password(request):
     me = request.user
-    body = parse(PasswordChangeIn, request.data)
+    body = validate(PasswordChangeSerializer, request.data)
     user = User.objects.get(id=me.id)
-    signin.change_password(user, body.current, body.new, keep_session=me.session_id)
+    signin.change_password(user, body["current"], body["new"], keep_session=me.session_id)
     return Response({"changed": True})
 
 
 @api_view(["POST"])
 def delete_account(request):
-    body = parse(DeleteAccountIn, request.data)
-    result = account_deletion.delete_account(request.user.id, body.password, body.company_name)
+    body = validate(DeleteAccountSerializer, request.data)
+    result = account_deletion.delete_account(request.user.id, body["password"], body["company_name"])
     django_logout(request._request)  # the /admin session, if any
     resp = Response(result)
     clear_tokens(resp)
@@ -219,8 +228,8 @@ def invitation(request):
 
 @_public(["POST"])
 def signup(request):
-    body = parse(SignupIn, request.data)
-    user = invitations.accept(body.token, body.details(), body.password)
+    body = validate(SignupSerializer, request.data)
+    user = invitations.accept(body["token"], personal_details(body), body["password"])
     resp = Response({"signed_in": True}, status=201)
     set_tokens(resp, tokens.start_session(user, "password", _ua(request)))
     return resp
@@ -247,16 +256,16 @@ def register(request):
     _signup_open()
     if not (email_configured() or dev_links()):
         fail(400, "Accounts cannot be created right now because email is not set up. Contact the site administrator.")
-    body = parse(RegisterIn, request.data)
-    link = signups.request(body.details(), body.email, body.password, client_ip(request))
-    return Response(_with_dev_link({"requested": True, "email": body.email}, link))
+    body = validate(RegisterSerializer, request.data)
+    link = signups.request(personal_details(body), body["email"], body["password"], client_ip(request))
+    return Response(_with_dev_link({"requested": True, "email": body["email"]}, link))
 
 
 @_public(["POST"])
 def register_confirm(request):
     _signup_open()
-    body = parse(TokenIn, request.data)
-    issued = signups.confirm(body.token, _ua(request))
+    body = validate(TokenSerializer, request.data)
+    issued = signups.confirm(body["token"], _ua(request))
     resp = Response({"signed_in": True}, status=201)
     set_tokens(resp, issued)
     return resp
@@ -277,8 +286,8 @@ def password_reset_request(request):
     """Always the same reply, whether or not the email has an account."""
     if not (email_configured() or dev_links()):
         fail(400, "Password reset by email is not available. Contact your administrator.")
-    body = parse(PasswordResetRequestIn, request.data)
-    link = resets.request(body.email, client_ip(request))
+    body = validate(PasswordResetRequestSerializer, request.data)
+    link = resets.request(body["email"], client_ip(request))
     return Response(_with_dev_link({"requested": True}, link))
 
 
@@ -290,8 +299,8 @@ def password_reset_check(request):
 
 @_public(["POST"])
 def password_reset(request):
-    body = parse(PasswordResetIn, request.data)
-    issued = resets.confirm(body.token, body.password, _ua(request))
+    body = validate(PasswordResetSerializer, request.data)
+    issued = resets.confirm(body["token"], body["password"], _ua(request))
     resp = Response({"signed_in": True})
     set_tokens(resp, issued)
     return resp

@@ -5,11 +5,10 @@ from rest_framework.response import Response
 from apps.accounts.auth.permissions import allowed_account_ids, check_account
 from apps.analytics.services import performance as analytics
 from apps.analytics.services import reports
-from apps.content.schemas.posts import PostAudienceIn, PostIn, SnapshotIn
-from apps.content.serializers import post_out, snapshot_out
+from apps.content.serializers import PostAudienceSerializer, PostSerializer, SnapshotInSerializer, SnapshotSerializer, post_out
 from common.constants.posts import CHECKPOINT_HOURS
 from common.errors import NO_CONTENT, fail
-from common.params import choice_param, int_param, parse
+from common.params import choice_param, int_param, validate
 from common.timeutil import now_utc
 from core.models import Post, PostAudience, Snapshot
 
@@ -42,9 +41,8 @@ def _save_post(fn):
 def posts(request):
     user = request.user
     if request.method == "POST":
-        body = parse(PostIn, request.data)
-        check_account(user, body.account_id)
-        data = body.model_dump()
+        data = dict(validate(PostSerializer, request.data))
+        check_account(user, data["account_id"])
         data["time_known"] = True if data["time_known"] is None else data["time_known"]
         p = _save_post(lambda: Post.objects.create(**data))
         return Response(post_out(_get_post(p.id, user)), status=201)
@@ -85,11 +83,10 @@ def post_detail(request, post_id: int):
     if request.method == "DELETE":
         p.delete()
         return Response(status=NO_CONTENT)
-    body = parse(PostIn, request.data)
-    check_account(user, body.account_id)  # can't move a post into an account you can't see
+    data = dict(validate(PostSerializer, request.data))
+    check_account(user, data["account_id"])  # can't move a post into an account you can't see
 
     def apply():
-        data = body.model_dump()
         if data["time_known"] is None:
             del data["time_known"]  # the edit form doesn't send it: keep what the import recorded
         for k, v in data.items():
@@ -112,7 +109,7 @@ def snapshot(request, post_id: int, checkpoint: str):
             fail(404, "Snapshot not found")
         existing.delete()
         return Response(status=NO_CONTENT)
-    data = parse(SnapshotIn, request.data).model_dump()
+    data = dict(validate(SnapshotInSerializer, request.data))
     data["captured_at"] = data["captured_at"] or now_utc()
     if existing is None:
         existing = Snapshot.objects.create(post=p, checkpoint=cp, **data)
@@ -120,7 +117,7 @@ def snapshot(request, post_id: int, checkpoint: str):
         for k, v in data.items():
             setattr(existing, k, v)
         existing.save()
-    return Response(snapshot_out(existing))
+    return Response(SnapshotSerializer(existing).data)
 
 
 @api_view(["PUT"])
@@ -128,21 +125,22 @@ def audience(request, post_id: int):
     """Replace the post's audience breakdown with the rows given (empty list clears it)."""
     user = request.user
     p = _get_post(post_id, user)
-    body = parse(PostAudienceIn, request.data)
+    body = validate(PostAudienceSerializer, request.data)
+    rows = body["rows"]
     seen: set[tuple[str, str]] = set()
-    for r in body.rows:
-        key = (r.dimension, r.value.lower())
+    for r in rows:
+        key = (r["dimension"], r["value"].lower())
         if key in seen:
-            fail(400, f"Duplicate entry: {r.dimension} = {r.value}")
+            fail(400, f"Duplicate entry: {r['dimension']} = {r['value']}")
         seen.add(key)
-    for dim in {r.dimension for r in body.rows}:
-        total = sum(r.pct for r in body.rows if r.dimension == dim)
+    for dim in {r["dimension"] for r in rows}:
+        total = sum(r["pct"] for r in rows if r["dimension"] == dim)
         if total > 100.5:
             fail(400, f"{dim} percentages total {total:.1f}%, which exceeds 100%")
-    captured = body.captured_at or now_utc()
+    captured = body["captured_at"] or now_utc()
     with transaction.atomic():
         PostAudience.objects.filter(post=p).delete()
         PostAudience.objects.bulk_create(
-            [PostAudience(post=p, dimension=r.dimension, value=r.value, pct=r.pct, captured_at=captured) for r in body.rows]
+            [PostAudience(post=p, dimension=r["dimension"], value=r["value"], pct=r["pct"], captured_at=captured) for r in rows]
         )
     return Response(post_out(_get_post(post_id, user)))

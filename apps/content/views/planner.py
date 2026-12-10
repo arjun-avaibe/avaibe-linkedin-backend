@@ -1,58 +1,23 @@
 """Publishing queue: draft -> approved -> published. Posts go on LinkedIn through the app (Post now: text, image, link,
 poll) or by hand, then marked as posted. The rules are in apps/content/services/planner.py and linkedin_publish.py."""
 
-from typing import Any
-
 from django.http import FileResponse
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from apps.accounts.auth.permissions import allowed_account_ids, check_account
-from apps.content.schemas.planner import MarkPostedIn, PlannedPostIn
+from apps.content.serializers import MarkPostedSerializer, PlannedPostInSerializer, PlannedPostSerializer, planned_fields
 from apps.content.services import planner
 from apps.content.services.planner import PlannerError
 from apps.publishing import services as linkedin_publish
 from common.conf import UPLOAD_DIR
 from common.errors import NO_CONTENT, fail
-from common.params import int_param, parse
-from common.timeutil import as_utc, slot_label, to_local
+from common.params import int_param, validate
 from core.models import PlannedPost
 
 
-def _fields(body: PlannedPostIn) -> dict[str, Any]:
-    data = body.model_dump(exclude={"details"})
-    data["details"] = body.stored_details()
-    return data
-
-
-def _out(p: PlannedPost) -> dict[str, Any]:
-    sched = as_utc(p.scheduled_at) if p.scheduled_at else None
-    return {
-        "id": p.id,
-        "ref": p.ref,
-        "account_id": p.account_id,
-        "format": p.format,
-        "details": p.details or {},
-        "has_media": bool(p.media_file),
-        "media_name": p.media_name,
-        "caption": p.caption,
-        "has_image": bool(p.image_file),
-        "image_alt": p.image_alt,
-        "scheduled_at": sched.isoformat() if sched else None,
-        "scheduled_at_local": to_local(sched).strftime("%Y-%m-%d %H:%M") if sched else None,
-        "scheduled_day_local": to_local(sched).strftime("%A") if sched else None,
-        "scheduled_slot_local": slot_label(to_local(sched)) if sched else None,
-        "status": p.status,
-        "goal": p.goal,
-        "topic": p.topic,
-        "industry": p.industry,
-        "cta": p.cta,
-        "keywords": p.keywords or [],
-        "approved_at": as_utc(p.approved_at).isoformat() if p.approved_at else None,
-        "published_at": as_utc(p.published_at).isoformat() if p.published_at else None,
-        "linkedin_urn": p.linkedin_urn,
-        "post_id": p.post_id,
-    }
+def _out(p: PlannedPost) -> dict:
+    return PlannedPostSerializer(p).data
 
 
 def _get(planned_id: int, user) -> PlannedPost:
@@ -74,14 +39,14 @@ def _do(action, *args) -> Response:
 def planned(request):
     user = request.user
     if request.method == "POST":
-        body = parse(PlannedPostIn, request.data)
-        check_account(user, body.account_id)
-        return Response(_out(PlannedPost.objects.create(**_fields(body), status="draft")), status=201)
+        data = planned_fields(validate(PlannedPostInSerializer, request.data))
+        check_account(user, data["account_id"])
+        return Response(_out(PlannedPost.objects.create(**data, status="draft")), status=201)
 
     account_id = int_param(request, "account_id", required=True)
     check_account(user, account_id)
     rows = sorted(PlannedPost.objects.filter(account_id=account_id), key=planner.sort_key)
-    return Response([_out(p) for p in rows])
+    return Response(PlannedPostSerializer(rows, many=True).data)
 
 
 @api_view(["PUT", "DELETE"])
@@ -91,9 +56,9 @@ def planned_detail(request, planned_id: int):
     if request.method == "DELETE":
         planner.delete(p)
         return Response(status=NO_CONTENT)
-    body = parse(PlannedPostIn, request.data)
-    check_account(user, body.account_id)
-    return _do(planner.update, p, _fields(body))
+    data = planned_fields(validate(PlannedPostInSerializer, request.data))
+    check_account(user, data["account_id"])
+    return _do(planner.update, p, data)
 
 
 def _file(p: PlannedPost, name: str | None, download_name: str | None = None) -> FileResponse:
@@ -123,7 +88,7 @@ def planned_media(request, planned_id: int):
 def mark_posted(request, planned_id: int):
     """After an approved post was put on LinkedIn by hand: record it, and start tracking it."""
     p = _get(planned_id, request.user)
-    return _do(planner.mark_posted, p, parse(MarkPostedIn, request.data).post_url)
+    return _do(planner.mark_posted, p, validate(MarkPostedSerializer, request.data)["post_url"])
 
 
 @api_view(["POST"])

@@ -15,41 +15,16 @@ from rest_framework.response import Response
 from apps.accounts.auth.authentication import CurrentUser
 from apps.accounts.auth.permissions import default_account_id, require_superadmin
 from apps.accounts.services import emails, invitations, team
-from apps.workspace.schemas.team import InviteIn
+from apps.workspace.serializers import InvitationSerializer, InviteSerializer, MemberSerializer
 from common.conf import FRONTEND_URL, email_configured
 from common.errors import NO_CONTENT, fail
-from common.params import parse
-from common.timeutil import as_utc, now_utc
+from common.params import validate
+from common.timeutil import now_utc
 from core.models import Company, Invitation, User
 
 
-def _iso(dt) -> str | None:
-    return as_utc(dt).isoformat() if dt else None
-
-
-def _out(u: User, super_admin_id: int | None) -> dict:
-    return {
-        "id": u.id,
-        "email": u.email,
-        "name": u.name,
-        "role": "superadmin" if u.id == super_admin_id else "admin",
-        "active": u.is_active,
-        "has_password": u.has_usable_password(),
-        "last_login_at": _iso(u.last_login),
-        "created_at": _iso(u.created_at),
-        "created_by": u.created_by.email if u.created_by_id else None,
-    }
-
-
 def invitation_out(inv: Invitation, token: str | None = None) -> dict:
-    out = {
-        "id": inv.id,
-        "email": inv.email,
-        "invited_by": inv.invited_by.email if inv.invited_by_id else None,
-        "created_at": _iso(inv.created_at),
-        "expires_at": _iso(inv.expires_at),
-        "emailed_at": _iso(inv.emailed_at),
-    }
+    out = dict(InvitationSerializer(inv).data)
     if token:  # only right after creating or renewing: the link can't be shown again later
         out["token"] = token
         out["link"] = _link(token)
@@ -83,7 +58,7 @@ def members(request):
                 "company_id": company.id,
                 "super_admin_id": company.super_admin_id,
                 "admin_ids": [u.id for u in people if u.id != company.super_admin_id],
-                "members": [_out(u, company.super_admin_id) for u in people],
+                "members": MemberSerializer(people, many=True, context={"super_admin_id": company.super_admin_id}).data,
                 # Pending invitations: the super admin manages them, so only they see the list
                 "invitations": [invitation_out(i) for i in invitations.pending(company.id)] if me.is_superadmin else [],
                 "company": {"id": company.id, "name": company.name},
@@ -92,8 +67,8 @@ def members(request):
             }
         )
     require_superadmin(me)
-    body = parse(InviteIn, request.data)
-    inv, token = invitations.create(body.email, company, me.id)
+    body = validate(InviteSerializer, request.data)
+    inv, token = invitations.create(body["email"], company, me.id)
     return Response(_send(inv, token, me), status=201)
 
 

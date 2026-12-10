@@ -8,7 +8,6 @@ from datetime import date
 
 from django.db import transaction
 from django.http import HttpResponse
-from pydantic import ValidationError
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
@@ -125,7 +124,7 @@ def import_csv(request):
         try:
             with transaction.atomic():  # a failing row leaves nothing half-saved
                 outcome, snap_saved = import_row(row, account_id)
-        except (ValueError, ValidationError, KeyError) as e:
+        except (ValueError, KeyError) as e:
             errors.append({"row": i, "error": str(e)})
             continue
         created += outcome == "created"

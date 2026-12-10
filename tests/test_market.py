@@ -138,10 +138,8 @@ class LocalTimeTests(TestCase):
     def test_a_post_is_shown_in_each_companys_own_time(self):
         from datetime import datetime, timezone
 
-        from pydantic import TypeAdapter
-
         from apps.analytics.services.metrics import post_summary
-        from common.fields import LocalDateTime
+        from common.serializer_fields import LocalDateTimeField
         from core.models import Account, Post
 
         riyadh = Company.objects.create(name="Riyadh Co", slug="riyadh-co", country="SA")
@@ -153,7 +151,7 @@ class LocalTimeTests(TestCase):
         s = post_summary(post)
         self.assertEqual((s["published_at_local"], s["slot_local"]), ("2026-12-01 09:30", "8-10 AM"))
         # A time typed without a zone is the company's local time
-        self.assertEqual(TypeAdapter(LocalDateTime).validate_python("2026-12-01 09:30"), datetime(2026, 12, 1, 6, 30, tzinfo=timezone.utc))
+        self.assertEqual(LocalDateTimeField().run_validation("2026-12-01 09:30"), datetime(2026, 12, 1, 6, 30, tzinfo=timezone.utc))
 
         market.use_company(dubai.id)
         s = post_summary(post)

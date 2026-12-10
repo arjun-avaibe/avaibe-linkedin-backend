@@ -4,9 +4,9 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from apps.accounts.auth.permissions import check_account
-from apps.pages.schemas.docs import KINDS
+from apps.pages.serializers import KINDS
 from common.errors import fail
-from common.params import parse
+from common.params import validate
 from common.timeutil import as_utc
 from core.models import AccountDoc
 
@@ -14,7 +14,7 @@ from core.models import AccountDoc
 def _out(kind: str, doc: AccountDoc | None) -> dict:
     return {
         "kind": kind,
-        "data": doc.data if doc else KINDS[kind]().model_dump(mode="json"),
+        "data": doc.data if doc else KINDS[kind]({}).data,
         "updated_by": doc.updated_by.email if doc and doc.updated_by_id else None,
         "updated_at": as_utc(doc.updated_at).isoformat() if doc else None,
     }
@@ -29,10 +29,11 @@ def account_doc(request, account_id: int, kind: str):
     if request.method == "GET":
         return Response(_out(kind, AccountDoc.objects.filter(account_id=account_id, kind=kind).first()))
 
-    body = parse(KINDS[kind], request.data)
+    serializer = KINDS[kind]
+    data = serializer(validate(serializer, request.data)).data  # stored as JSON, with every field (defaults included)
     doc, _ = AccountDoc.objects.update_or_create(
         account_id=account_id,
         kind=kind,
-        defaults={"data": body.model_dump(mode="json"), "updated_by_id": user.id},
+        defaults={"data": data, "updated_by_id": user.id},
     )
     return Response(_out(kind, doc))

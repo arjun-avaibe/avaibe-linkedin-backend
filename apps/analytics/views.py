@@ -4,13 +4,13 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from apps.accounts.auth.permissions import check_account
-from apps.analytics.schemas import SimilarIn
+from apps.analytics.serializers import SimilarSerializer
 from apps.analytics.services import performance as a
 from apps.analytics.services import reports, similar
 from apps.analytics.services import suggestions as sugg
 from common.constants.posts import CHECKPOINT_HOURS
 from common.errors import fail
-from common.params import choice_param, int_param, parse
+from common.params import choice_param, int_param, validate
 
 CHECKPOINT_Q = list(CHECKPOINT_HOURS) + ["latest"]
 
@@ -51,9 +51,9 @@ def suggestions(request):
 @api_view(["POST"])
 def similar_posts(request):
     """Past posts on the same topic as each idea, and how they did (read-only; POST only because of the body size)."""
-    body = parse(SimilarIn, request.data)
-    check_account(request.user, body.account_id)
-    return Response(similar.find_similar(body.account_id, [q.model_dump() for q in body.queries]))
+    body = validate(SimilarSerializer, request.data)
+    check_account(request.user, body["account_id"])
+    return Response(similar.find_similar(body["account_id"], [dict(q) for q in body["queries"]]))
 
 
 @api_view(["GET"])

@@ -17,32 +17,11 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from apps.accounts.auth.permissions import allowed_account_ids, check_account
-from apps.content.schemas.knowledge import KnowledgeIn
+from apps.content.serializers import KnowledgeInSerializer, KnowledgeSourceSerializer
 from apps.content.services import knowledge
 from common.errors import NO_CONTENT, fail
-from common.params import int_param, parse
-from common.timeutil import as_utc
+from common.params import int_param, validate
 from core.models import Account, Company, KnowledgeSource
-
-
-def _out(s: KnowledgeSource, chunks: int | None = None, full: bool = False) -> dict:
-    out = {
-        "id": s.id,
-        "title": s.title,
-        "kind": s.kind,
-        "file_name": s.file_name,
-        "chars": s.chars,
-        "chunks": chunks if chunks is not None else s.chunk_items.count(),
-        "account_ids": sorted(a.id for a in s.accounts.all()),
-        "created_by": s.created_by.email if s.created_by_id else None,
-        "updated_by": s.updated_by.email if s.updated_by_id else None,
-        "created_at": as_utc(s.created_at).isoformat(),
-        "updated_at": as_utc(s.updated_at).isoformat(),
-    }
-    if full:
-        out["content"] = s.content
-        out["sections"] = knowledge.section_count(s.content)
-    return out
 
 
 def _check_targets(user, account_ids: list[int]) -> list[int]:
@@ -89,7 +68,7 @@ def sources(request):
         account_id = int_param(request, "account_id", required=True)
         check_account(user, account_id)
         rows = knowledge.for_account(account_id).prefetch_related("accounts").annotate(n=Count("chunk_items", distinct=True))
-        items = [_out(s, s.n) for s in rows]
+        items = KnowledgeSourceSerializer(rows, many=True, context={"counted": True}).data
         return Response({"sources": items, "total_chunks": sum(i["chunks"] for i in items), "max_chars": knowledge.MAX_CHARS})
 
     upload = request.FILES.get("file")
@@ -108,29 +87,29 @@ def sources(request):
             company = _company(user, int_param(request, "account_id"))
             s = knowledge.add_source(title, text, user.id, company, file_name=upload.name, account_ids=ids)
         else:
-            body = parse(KnowledgeIn, request.data)
+            body = validate(KnowledgeInSerializer, request.data)
             company = _company(user, int_param(request, "account_id"))
-            s = knowledge.add_source(body.title, body.content, user.id, company, account_ids=_check_targets(user, body.account_ids))
+            s = knowledge.add_source(body["title"], body["content"], user.id, company, account_ids=_check_targets(user, body["account_ids"]))
     except knowledge.KnowledgeError as e:
         fail(400, str(e))
-    return Response(_out(s, full=True), status=201)
+    return Response(KnowledgeSourceSerializer(s, context={"full": True}).data, status=201)
 
 
 @api_view(["GET", "PUT", "DELETE"])
 def source_detail(request, source_id: int):
     user = request.user
     if request.method == "GET":
-        return Response(_out(_get(user, source_id), full=True))
+        return Response(KnowledgeSourceSerializer(_get(user, source_id), context={"full": True}).data)
     s = _get(user, source_id, to_change=True)
     if request.method == "DELETE":
         s.delete()
         return Response(status=NO_CONTENT)
-    body = parse(KnowledgeIn, request.data)
+    body = validate(KnowledgeInSerializer, request.data)
     try:
-        s = knowledge.update_source(s, body.title, body.content, user.id, account_ids=_check_targets(user, body.account_ids))
+        s = knowledge.update_source(s, body["title"], body["content"], user.id, account_ids=_check_targets(user, body["account_ids"]))
     except knowledge.KnowledgeError as e:
         fail(400, str(e))
-    return Response(_out(s, full=True))
+    return Response(KnowledgeSourceSerializer(s, context={"full": True}).data)
 
 
 @api_view(["GET"])

@@ -3,9 +3,8 @@
 from unittest import mock
 
 from django.test import SimpleTestCase, override_settings
-from pydantic import ValidationError
 
-from apps.accounts.schemas.signup import RegisterIn
+from apps.accounts.serializers import RegisterSerializer
 from apps.accounts.services import AuthError
 from apps.accounts.services.addresses import require_deliverable
 
@@ -21,11 +20,7 @@ GOOD = {
 
 
 def accepted(**changes) -> bool:
-    try:
-        RegisterIn(**{**GOOD, **changes})
-    except ValidationError:
-        return False
-    return True
+    return RegisterSerializer(data={**GOOD, **changes}).is_valid()
 
 
 class EmailFormatTests(SimpleTestCase):
@@ -48,7 +43,9 @@ class EmailFormatTests(SimpleTestCase):
     def test_real_addresses_are_accepted_and_lowercased(self):
         for good in ["sara@example.com", "sara.khan+news@gmail.com", "o'brien@school.ae", "  Sara@Example.COM "]:
             self.assertTrue(accepted(email=good), good)
-        self.assertEqual(RegisterIn(**{**GOOD, "email": " Sara@Example.COM "}).email, "sara@example.com")
+        s = RegisterSerializer(data={**GOOD, "email": " Sara@Example.COM "})
+        self.assertTrue(s.is_valid(), s.errors)
+        self.assertEqual(s.validated_data["email"], "sara@example.com")
 
 
 class NameTests(SimpleTestCase):

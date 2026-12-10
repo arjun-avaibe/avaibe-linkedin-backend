@@ -16,12 +16,12 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from apps.accounts.auth.permissions import check_account, require_superadmin
-from apps.linkedin_connect.schemas import ChoosePageIn, SyncIn
+from apps.linkedin_connect.serializers import ChoosePageSerializer, SyncSerializer
 from apps.linkedin_connect.services import connection as li
 from apps.linkedin_connect.services import usage as linkedin_usage
 from common.conf import FRONTEND_URL
 from common.errors import fail
-from common.params import parse
+from common.params import validate
 from core.models import Account
 
 
@@ -57,15 +57,15 @@ def connect(request, account_id: int):
 def choose_page(request, account_id: int):
     require_superadmin(request.user)
     account = _account(request, account_id)
-    _run(li.choose, account, parse(ChoosePageIn, request.data).urn)
+    _run(li.choose, account, validate(ChoosePageSerializer, request.data)["urn"])
     return Response(li.status(account))
 
 
 @api_view(["POST"])
 def sync(request, account_id: int):
     account = _account(request, account_id)
-    body = parse(SyncIn, request.data)
-    _run(li.start_sync, account, body.only_if_due)
+    body = validate(SyncSerializer, request.data)
+    _run(li.start_sync, account, body["only_if_due"])
     return Response(li.status(account))
 
 

@@ -52,7 +52,20 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
-    "core",
+    "core",  # the models and migrations (phase 2 moves each model into its app)
+    "apps.accounts",
+    "apps.workspace",
+    "apps.pages",
+    "apps.linkedin_connect",
+    "apps.linkedin_client",
+    "apps.ingestion",
+    "apps.analytics",
+    "apps.ai",
+    "apps.content",
+    "apps.publishing",
+    "apps.recommendations",
+    "apps.leads",
+    "apps.ops",
 ]
 
 # The mock LinkedIn API and demo-data commands (dev_tools/). Dev and test settings always add them;

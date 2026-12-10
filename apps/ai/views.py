@@ -7,7 +7,14 @@ from rest_framework.response import Response
 
 from apps.accounts.auth.permissions import check_account, for_viewer
 from apps.ai import claude
-from apps.ai.schemas import ComparePostsIn, GenerateIn, PostAssistIn, PostChatIn, TrendsIn
+from apps.ai.serializers import (
+    AIRunSerializer,
+    ComparePostsSerializer,
+    GenerateSerializer,
+    PostAssistSerializer,
+    PostChatSerializer,
+    TrendsSerializer,
+)
 from apps.ai.services import chat as ai_chat
 from apps.ai.services import compare as ai_compare
 from apps.ai.services import ideas as ai_ideas
@@ -15,26 +22,12 @@ from apps.ai.services import post_assist as ai_assist
 from apps.ai.services import trends as ai_trends
 from common.constants.ai import POST_CHAT_MAX_MESSAGES
 from common.errors import fail
-from common.params import int_param, parse
-from common.timeutil import as_utc
+from common.params import int_param, validate
 from core.models import Account, AIRun, PlannedPost
 
 
 def _run_out(r: AIRun) -> dict:
-    return {
-        "id": r.id,
-        "account_id": r.account_id,
-        "focus": r.focus,
-        "status": r.status,
-        "model": r.model,
-        "input_tokens": r.input_tokens,
-        "output_tokens": r.output_tokens,
-        "cost_usd": float(r.cost_usd),
-        "result": r.result,
-        "error": r.error,
-        "created_by": r.created_by.email if r.created_by_id else None,
-        "created_at": as_utc(r.created_at).isoformat(),
-    }
+    return AIRunSerializer(r).data
 
 
 def _account(user, account_id: int) -> Account:
@@ -60,9 +53,9 @@ def ideas(request):
             }
         )
 
-    body = parse(GenerateIn, request.data)
-    account = _account(user, body.account_id)
-    focus = (body.focus or "").strip() or None
+    body = validate(GenerateSerializer, request.data)
+    account = _account(user, body["account_id"])
+    focus = (body["focus"] or "").strip() or None
     try:
         run = ai_ideas.generate_ideas(account, focus, user.id)
     except claude.AIError as e:
@@ -89,8 +82,8 @@ def brand_trends(request):
             }
         )
 
-    body = parse(TrendsIn, request.data)
-    account = _account(user, body.account_id)
+    body = validate(TrendsSerializer, request.data)
+    account = _account(user, body["account_id"])
     try:
         run = ai_trends.find_trends(account, user.id)
     except claude.AIError as e:
@@ -140,12 +133,14 @@ def post_assist(request):
                 "daily_limit": ai_assist.POST_ASSIST_DAILY_LIMIT,
             }
         )
-    body = parse(PostAssistIn, _form_data(request, ("focus", "details")))
-    account = _account(user, body.account_id)
-    draft = body.model_dump(include={"format", "caption", "topic", "industry", "cta", "goal", "scheduled_at", "details", "media_attached"})
+    body = validate(PostAssistSerializer, _form_data(request, ("focus", "details")))
+    account = _account(user, body["account_id"])
+    draft = {k: body[k] for k in ("format", "caption", "topic", "industry", "cta", "goal", "scheduled_at", "details", "media_attached")}
     try:
         attachment = _attachment(request)
-        run = ai_assist.post_assist(account, draft, (body.instructions or "").strip() or None, user.id, attachment, list(dict.fromkeys(body.focus)))
+        run = ai_assist.post_assist(
+            account, draft, (body["instructions"] or "").strip() or None, user.id, attachment, list(dict.fromkeys(body["focus"]))
+        )
     except claude.AIError as e:
         fail(400, for_viewer(user, str(e), e.superadmin_detail))
     return Response(_run_out(run), status=201)
@@ -166,13 +161,13 @@ def post_chat(request):
                 "session_limit": POST_CHAT_MAX_MESSAGES,
             }
         )
-    body = parse(PostChatIn, _form_data(request, json_fields=("messages",)))
-    account = _account(user, body.account_id)
-    draft = body.model_dump(include={"format", "caption", "topic", "industry", "cta", "goal"})
-    history = [m.model_dump() for m in body.messages]
+    body = validate(PostChatSerializer, _form_data(request, json_fields=("messages",)))
+    account = _account(user, body["account_id"])
+    draft = {k: body[k] for k in ("format", "caption", "topic", "industry", "cta", "goal")}
+    history = [dict(m) for m in body["messages"]]
     try:
         attachment = _attachment(request)
-        run = ai_chat.post_chat(account, draft, history, user.id, attachment, body.web_search)
+        run = ai_chat.post_chat(account, draft, history, user.id, attachment, body["web_search"])
     except claude.AIError as e:
         fail(400, for_viewer(user, str(e), e.superadmin_detail))
     return Response(_run_out(run), status=201)
@@ -203,17 +198,17 @@ def compare_posts(request):
     """Compare posts → Ask AI why (only on click)."""
     from statistics import median
 
-    from common.timeutil import slot_label, to_local
+    from common.timeutil import as_utc, slot_label, to_local
     from core.models import Post, Snapshot
 
     user = request.user
-    body = parse(ComparePostsIn, request.data)
-    account = _account(user, body.account_id)
-    posts = list(Post.objects.filter(id__in=body.post_ids, account=account))
-    if len(posts) != len(set(body.post_ids)):
+    body = validate(ComparePostsSerializer, request.data)
+    account = _account(user, body["account_id"])
+    posts = list(Post.objects.filter(id__in=body["post_ids"], account=account))
+    if len(posts) != len(set(body["post_ids"])):
         fail(404, "One or more posts were not found in this account")
-    snaps = {s.post_id: s for s in Snapshot.objects.filter(post__in=posts, checkpoint=body.checkpoint)}
-    peers = [s.impressions for s in Snapshot.objects.filter(post__account=account, checkpoint=body.checkpoint, impressions__isnull=False)]
+    snaps = {s.post_id: s for s in Snapshot.objects.filter(post__in=posts, checkpoint=body["checkpoint"])}
+    peers = [s.impressions for s in Snapshot.objects.filter(post__account=account, checkpoint=body["checkpoint"], impressions__isnull=False)]
     typical = median(peers) if len(peers) >= 5 else None
     data = []
     for p in posts:
@@ -239,7 +234,7 @@ def compare_posts(request):
             }
         )
     try:
-        run = ai_compare.compare_posts(account, data, body.checkpoint, typical, user.id)
+        run = ai_compare.compare_posts(account, data, body["checkpoint"], typical, user.id)
     except claude.AIError as e:
         fail(400, for_viewer(user, str(e), e.superadmin_detail))
     return Response(_run_out(run), status=201)

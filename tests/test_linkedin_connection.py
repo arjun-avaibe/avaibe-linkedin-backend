@@ -248,7 +248,7 @@ class PageConnectionTests(TestCase):
     def test_tokens_from_the_token_generator(self):
         from django.core.management import CommandError, call_command
 
-        with mock.patch("core.management.commands.linkedin_tokens.getpass", side_effect=["generated-access", "generated-refresh"]):
+        with mock.patch("apps.linkedin_connect.management.commands.linkedin_tokens.getpass", side_effect=["generated-access", "generated-refresh"]):
             call_command("linkedin_tokens", account=self.acc.id, stdout=io.StringIO())
         conn = PageConnection.objects.get(account=self.acc)
         self.assertEqual(li.decrypt(conn.access_token_enc), "generated-access")
@@ -256,7 +256,7 @@ class PageConnectionTests(TestCase):
         self.assertEqual((conn.refresh_expires_at - now_utc()).days, 364)
         self.acc.refresh_from_db()
         self.assertEqual((self.acc.linkedin_urn, self.synced, li.status(self.acc)["sync_status"]), (ORG, [self.acc.id], SYNC_OK))
-        with mock.patch("core.management.commands.linkedin_tokens.getpass", side_effect=["old-token", ""]):
+        with mock.patch("apps.linkedin_connect.management.commands.linkedin_tokens.getpass", side_effect=["old-token", ""]):
             with self.assertRaisesMessage(CommandError, "isn't active"):
                 call_command("linkedin_tokens", account=self.acc.id, stdout=io.StringIO())
 
