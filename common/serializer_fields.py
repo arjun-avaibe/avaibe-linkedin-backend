@@ -66,13 +66,10 @@ class LinkedInCompanyUrlField(serializers.CharField):
         kwargs.setdefault("default", "")
         super().__init__(max_length=300, allow_blank=True, **kwargs)
 
-    def to_internal_value(self, data):
-        return _as_drf(required_linkedin_company_url)(super().to_internal_value(data))
-
-    def validate_empty_values(self, data):
-        if data is serializers.empty:
-            return False, data  # run the rule on the default, so a missing link gets the "enter the link" message
-        return super().validate_empty_values(data)
+    def run_validation(self, data=serializers.empty):
+        # a missing or blank link gets the same "enter the link" message as a wrong one
+        value = "" if data in (serializers.empty, None) else super().run_validation(data)
+        return _as_drf(required_linkedin_company_url)(value)
 
 
 class SuggestionKeyField(serializers.RegexField):
@@ -105,5 +102,6 @@ class OptionalTextField(serializers.CharField):
     def __init__(self, max_length: int, **kwargs):
         super().__init__(max_length=max_length, required=False, allow_null=True, allow_blank=True, default=None, **kwargs)
 
-    def to_internal_value(self, data):
-        return super().to_internal_value(data).strip() or None
+    def run_validation(self, data=serializers.empty):
+        value = super().run_validation(data)
+        return (value.strip() or None) if isinstance(value, str) else value
