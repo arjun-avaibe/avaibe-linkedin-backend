@@ -1,8 +1,8 @@
-# Hosting: GitHub → Neon + Render + Vercel
+# Deployment: GitHub → Neon + Render + Vercel
 
 The hosted app runs with **real accounts**: people create an account, confirm their email, add their company and
 invite colleagues. There is no demo sign-in and no sample-data mode. The design of sign-in, tokens, roles and the
-tables is in [docs/auth.md](docs/auth.md).
+tables is in [auth.md](auth.md).
 
 | Part | Host | What runs there |
 |---|---|---|
@@ -13,7 +13,8 @@ tables is in [docs/auth.md](docs/auth.md).
 | Email | Brevo, an email-sending service (its API over HTTPS) | sign-up confirmation, invitations, password reset |
 
 Vercel forwards `/api/...` to Render, so the browser only ever talks to the Vercel address (one site: cookies and
-the CSRF check work without cross-site settings).
+the CSRF check work without cross-site settings). The app's routes are under `/api/v1/`; `/api/health`,
+`/api/auth/callback` and `/api/linkedin/callback` stay unversioned because Render, Microsoft and LinkedIn point at them.
 
 ## 1. Settings on Render
 
@@ -36,8 +37,11 @@ Auth tab) and `TOKEN_ENCRYPTION_KEY` (a Fernet key, see `.env.example`; keep a c
 pages again). The developer app's redirect URLs must include `FRONTEND_URL` + `/api/linkedin/callback`. Without all
 three, the Connect button doesn't show.
 
-Optional: `ANTHROPIC_API_KEY` (Claude features), `SECURE_HSTS_SECONDS=31536000` once the final domain is settled
-(browsers remember it, so turn it on only when the address won't change).
+Optional: `ANTHROPIC_API_KEY` (Claude features).
+
+**HSTS is on by default** in production (`SECURE_HSTS_SECONDS` = 1 year, subdomains not included), with
+`X-Content-Type-Options: nosniff` and `X-Frame-Options: DENY`. Browsers remember HSTS for a year: set
+`SECURE_HSTS_SECONDS=0` on Render only if the site must be reachable over plain HTTP.
 
 ### Email
 
@@ -99,7 +103,7 @@ Whoever creates an account and adds a company is that company's Owner. To give a
 its first one (for example data loaded before sign-up existed), run on the laptop, against the hosted database:
 
 ```powershell
-# in server/, with DATABASE_URL=postgresql://... in .env.deploy (ignored by git)
+# in this repository's folder, with DATABASE_URL=postgresql://... in .env.deploy (ignored by git)
 $env:DATABASE_URL = (Get-Content .env.deploy | Where-Object { $_ -match '^DATABASE_URL=' }).Substring(13)
 .\.venv\Scripts\python.exe manage.py create_owner --company <slug> --email you@avaibe.com --name "First Last"
 Remove-Item Env:DATABASE_URL
@@ -118,6 +122,17 @@ It asks for the password. `manage.py grant_staff <email>` opens the database scr
   custom domain behind Cloudflare), which can only be tested once deployed.
 - **Vercel's free (Hobby) plan** is meant for personal, non-commercial use: a company product needs the Pro plan.
 
+## Deploying the /api/v1 change (2026-12-11, one time)
+
+This release moves every app route from `/api/...` to `/api/v1/...`. Old screens calling old paths get 404s.
+
+1. Merge and push the backend and the frontend (`api-v1` branch) **together**, in the same few minutes: backend
+   first, then the frontend right after. Between the two, open screens show errors until reloaded.
+2. The refresh cookie's path changed from `/api/auth/` to `/api/v1/auth/`, so the old refresh cookie is no longer
+   sent: **everyone signs in once** after the deploy. Nothing else is lost.
+3. Nothing changes on Render's health check, Microsoft's redirect URI or LinkedIn's redirect URL: those addresses are
+   unversioned.
+
 ## Updating later
 
 Commit and push the repository that changed: Render redeploys on pushes to the backend repository, Vercel on pushes
@@ -125,7 +140,7 @@ to the frontend repository. A change that needs both is pushed to both, backend 
 API that isn't live yet.
 
 Database changes ship as migrations and run on the hosted database when Render starts the new version. Rehearse a
-migration on a copy of real data before pushing (docs/architecture.md, "Recipe: a model change").
+migration on a copy of real data before pushing ([ARCHITECTURE.md](ARCHITECTURE.md), "Recipe: a model change").
 
 The demo data (`manage.py seed_demo_linkedin`, synthetic data from the local mock LinkedIn API) is for development
 only: never run it against the hosted database.

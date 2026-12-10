@@ -1,8 +1,8 @@
 """Small helpers shared by the API views: errors, request validation, response shape.
 
 Errors keep the shape the React app expects: {"detail": "..."} with an HTTP status.
-Request bodies are validated with the Pydantic schemas in core/schemas/ (422 on invalid input, see params.parse).
-An AuthError raised by a service (core/services/auth) becomes its own status and message here, so views don't
+Request bodies are validated with DRF serializers (422 on invalid input, see params.validate).
+An AuthError raised by a service (common/exceptions.py, raised from apps/accounts/services) becomes its own status and message here, so views don't
 catch it themselves.
 """
 

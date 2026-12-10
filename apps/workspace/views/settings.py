@@ -1,4 +1,3 @@
-from pydantic import ValidationError
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
@@ -41,11 +40,8 @@ def save_section(request, section: str):
     _section(section)
     try:
         return Response(settings_store.save(section, request.data, _company_id(request), request.user.id))
-    except ValidationError as e:
-        err = e.errors()[0]  # first readable message
-        where = ".".join(str(x) for x in err.get("loc", ()) if x != "__root__")
-        msg = err.get("msg", "Invalid value").removeprefix("Value error, ")
-        fail(400, f"{where}: {msg}" if where else msg)
+    except settings_store.SettingsError as e:
+        fail(400, e.first())
     except TypeError:
         fail(422, "Expected a JSON object")
 

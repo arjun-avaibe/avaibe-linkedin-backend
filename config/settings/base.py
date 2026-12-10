@@ -114,7 +114,7 @@ _db_url = _db_url.replace("postgresql+psycopg://", "postgresql://")  # accept th
 DATABASES = {"default": dj_database_url.parse(_db_url, conn_max_age=60)}
 
 AUTH_USER_MODEL = "core.User"
-# Used by the database screens (/admin) only: the app signs people in with its own tokens (core/services/auth)
+# Used by the database screens (/admin) only: the app signs people in with its own tokens (apps/accounts/services)
 AUTHENTICATION_BACKENDS = ["apps.accounts.auth.admin_backend.AdminSignInBackend"]
 
 # Passwords are hashed, never encrypted: a one-way Argon2id hash with a random salt per password, so nobody (us

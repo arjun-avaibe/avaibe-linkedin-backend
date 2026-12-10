@@ -31,7 +31,7 @@ FORBIDDEN = [
     ("**/*.py", r"^dev_tools(\.|$)", "production code never depends on development tools"),
 ]
 
-# Removed for good (see docs/architecture.md, "Decisions"). Bringing one back is a product decision, not a refactor.
+# Removed for good (see docs/ARCHITECTURE.md, "Decisions"). Bringing one back is a product decision, not a refactor.
 REMOVED = {
     r"\bLinkedInConnection\b|\bOAuthState\b|member_client|w_member_social": "publishing to personal LinkedIn profiles",
     r"\bLoginAttempt\b": "the plain-email sign-in log (use ratelimit.SIGNIN_FAILED_EMAIL)",
@@ -110,7 +110,7 @@ class StructureTests(SimpleTestCase):
                 if "/migrations/" in rel:
                     continue
                 problems += [f"{rel}:{line} imports {mod} ({why})" for line, mod in imports(f) if re.search(banned, mod)]
-        self.assertEqual(problems, [], "Imports against the layer rule (docs/architecture.md):\n" + "\n".join(problems))
+        self.assertEqual(problems, [], "Imports against the layer rule (docs/ARCHITECTURE.md):\n" + "\n".join(problems))
 
     def test_settings_are_read_in_one_place(self):
         """The app reads the environment only in common/conf.py (Django wiring: config/)."""
@@ -150,7 +150,7 @@ class StructureTests(SimpleTestCase):
             for f, rel in _files(package):
                 text = f.read_text(encoding="utf-8-sig")
                 problems += [f"{rel}: {why}" for pattern, why in REMOVED.items() if re.search(pattern, text)]
-        self.assertEqual(problems, [], "Code for a removed feature (see docs/architecture.md, Decisions):\n" + "\n".join(problems))
+        self.assertEqual(problems, [], "Code for a removed feature (see docs/ARCHITECTURE.md, Decisions):\n" + "\n".join(problems))
 
     def test_no_fixed_market_in_the_code(self):
         problems = []

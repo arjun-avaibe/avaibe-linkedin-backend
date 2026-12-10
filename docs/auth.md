@@ -4,7 +4,7 @@ How people sign in, how companies are kept apart, and how the tables relate.
 
 - Models: `core/models/{users,companies,auth_tokens,base}.py`
 - Logic: `apps/accounts/services/` (no HTTP), `apps/workspace/services/settings_store.py`
-- HTTP: `apps/accounts/auth/` (authentication, permissions, cookies), `apps/*/views{auth,team,companies,settings}.py`
+- HTTP: `apps/accounts/auth/` (authentication, permissions, cookies), `apps/accounts/views.py` (sign-in), `apps/workspace/views/{company,team,settings}.py`; routes under `/api/v1/`
 - Tests: `tests/test_auth_*.py` (roles, sign-in, sign-up, invitations, password reset, account deletion; shared set-up in `auth_base.py`), `tests/test_company_settings.py`
 - Migrations: `0022` to `0038` (listed at the end)
 
@@ -20,7 +20,7 @@ sign-up if they skipped the company step. There is no sign-in-free or demo mode:
 | Company details and settings (brand kit, audience, performance rules, default page) | | yes |
 | Transfer ownership to an admin (then becomes an admin) | | yes |
 
-API shape of a company's team (`GET /api/team`): `{"company_id": 1, "super_admin_id": 32, "admin_ids": [10, 15, 20], ...}`.
+API shape of a company's team (`GET /api/v1/team`): `{"company_id": 1, "super_admin_id": 32, "admin_ids": [10, 15, 20], ...}`.
 The super admin is a single id; admins are a list.
 
 ## 1. Table groups
@@ -110,14 +110,14 @@ system: a migration or a command.
 ### The super admin and the keys
 
 - Sign-up has two pages. Page 1 creates the person (after the email is confirmed); page 2 adds their company with
-  `POST /api/company`, which makes them its super admin. Page 2 can be skipped: "Add company" stays in the sidebar
+  `POST /api/v1/company`, which makes them its super admin. Page 2 can be skipped: "Add company" stays in the sidebar
   switcher and the profile menu until they add one. The person's own `created_by` and the company's `created_by`
   are their own `users.id`.
-- Someone without a company can only reach their own sign-in details, `POST /api/company`, and invitations sent to
-  their email (`GET /api/auth/me` lists them; `POST /api/auth/invitations/<id>/accept` joins as an admin). Every
+- Someone without a company can only reach their own sign-in details, `POST /api/v1/company`, and invitations sent to
+  their email (`GET /api/v1/auth/me` lists them; `POST /api/v1/auth/invitations/<id>/accept` joins as an admin). Every
   other endpoint answers 403 "Add your company first" (`apps/accounts/auth/authentication.py: IsSignedIn`).
 - Admins join through an invitation from the super admin (`auth_invitations.invited_by` = the super admin).
-- **Transfer ownership** (`POST /api/team/<id>/transfer-ownership`) changes `companies.super_admin_id` to the chosen
+- **Transfer ownership** (`POST /api/v1/team/<id>/transfer-ownership`) changes `companies.super_admin_id` to the chosen
   admin in one transaction, under a row lock. The previous super admin becomes an admin in the same step.
 - What a transfer changes and doesn't:
 
@@ -200,11 +200,11 @@ Values of `revoked_reason`: `signed_out`, `signed_out_remotely`, `password_chang
 | What | Signed JWT (HS256) with `sub` (user id), `sid` (session id), `typ`, `iat`, `exp`, `iss` | 48 random bytes |
 | Lives | 15 minutes (`ACCESS_TOKEN_MINUTES`) | Until the session ends, at most 7 days (`REFRESH_TOKEN_DAYS`) |
 | Stored on the server | No | Only its SHA-256 hash |
-| Cookie | `avaibe_access`: httpOnly, SameSite=Lax, path `/` | `avaibe_refresh`: httpOnly, SameSite=Lax, path `/api/auth/` only |
+| Cookie | `avaibe_access`: httpOnly, SameSite=Lax, path `/` | `avaibe_refresh`: httpOnly, SameSite=Lax, path `/api/v1/auth/` only (was `/api/auth/` before 2026-12-11) |
 
 - **Every request** checks the JWT, then loads the session, user and company in one query. Role, company and active
   status come from the database, not the token, so a change applies on the very next request.
-- **Refresh:** when the access token expires, the app calls `POST /api/auth/refresh` once and repeats the request.
+- **Refresh:** when the access token expires, the app calls `POST /api/v1/auth/refresh` once and repeats the request.
 - **Rotation:** each refresh token works once and is replaced. If a used token comes back more than 30 seconds later,
   someone copied it, and the whole session is revoked. Within 30 seconds it is treated as two tabs refreshing at the
   same time.
@@ -265,40 +265,40 @@ development only (`DEBUG` on and no mail server), the reset and confirmation lin
 
 | Method and path | Who | Does |
 |---|---|---|
-| `GET /api/auth/me` | anyone | Who is signed in, their company, sign-in options; sets the CSRF cookie |
-| `POST /api/auth/login` | anyone | Email and password → cookies |
-| `POST /api/auth/refresh` | refresh cookie | New access and refresh tokens |
-| `POST /api/auth/logout` | signed in | Ends this session |
-| `POST /api/auth/password` | signed in | Change (or first set) your password |
-| `POST /api/company/delete` | super admin | Delete the company and all its data, keeping your own account (password and the company's name). Its other members keep their accounts without a company and are signed out |
-| `POST /api/auth/account/delete` | signed in | Delete your own account (password; a super admin also types the company name). A super admin's company is deleted with all its data; its other members keep their accounts without a company |
-| `GET /api/auth/sessions` | signed in | Your signed-in devices |
-| `DELETE /api/auth/sessions/<id>`, `POST /api/auth/sessions/sign-out-others` | signed in | Sign out one other device, or all others |
-| `POST /api/auth/password-reset/request` | anyone | Email a reset link |
-| `GET /api/auth/password-reset/check?token=`, `POST /api/auth/password-reset` | valid link | Which account; set the new password |
-| `GET /api/auth/invitation?token=` | anyone | What an invitation link is for |
-| `POST /api/auth/signup` | valid link | Personal details and password → account, signed in |
-| `POST /api/auth/register` | anyone | Create an account: emails a confirmation link |
-| `POST /api/auth/register/confirm` | valid link | Confirm the email → the person is created and signed in (409 when already confirmed) |
-| `POST /api/auth/invitations/<id>/accept` | signed in, no company | Join the company that invited your email (as an admin) |
-| `GET /api/auth/microsoft`, `GET /api/auth/callback` | anyone | Microsoft sign-in (also accepts a pending invitation) |
-| `GET /api/company` | signed in | Your company's details, including `super_admin_id` (404 without a company) |
-| `POST /api/company` | signed in, no company | Add your company (name, LinkedIn company page, website, industry, country): you become its super admin. The LinkedIn page (required) becomes its first tracked page and the one the app opens on |
-| `PUT /api/company` | super admin | Change the company's name, website, country, industry, and the page the app opens on (`default_account_id`, a company page of this company) |
-| `GET /api/team` | signed in | `company_id`, `super_admin_id`, `admin_ids`, members (invitations: super admin only) |
-| `POST /api/team` | super admin | Invite an admin (`{"email": ...}`) |
-| `DELETE /api/team/<id>` | super admin | Take an admin out of the company (not yourself); their account stays |
-| `POST /api/team/<id>/transfer-ownership` | super admin | Make that admin the super admin; you become an admin |
-| `DELETE /api/team/invitations/<id>`, `POST /api/team/invitations/<id>/renew` | super admin | Revoke an invitation, or regenerate its link |
-| `PUT /api/accounts/<id>`, `DELETE /api/accounts/<id>` | super admin | Change a page's name and LinkedIn link; remove a page with its posts, numbers, leads, publishing queue and LinkedIn connection. The last page can't be removed |
-| `POST /api/accounts` | super admin | Add a LinkedIn company page: its name and LinkedIn link (required; a company page, not a personal profile; each page once per company) |
-| `GET /api/accounts/<id>/linkedin` | signed in | The page's LinkedIn connection and sync status (never the tokens) |
-| `POST /api/accounts/<id>/linkedin/connect`, `POST .../linkedin/page`, `DELETE /api/accounts/<id>/linkedin` | super admin | Connect the page to LinkedIn (returns LinkedIn's sign-in address), choose which of the member's pages it is, disconnect |
-| `POST /api/accounts/<id>/linkedin/sync` | signed in | Sync the page's data now (`only_if_due`: only if the last attempt is over 6 hours old) |
-| `GET /api/linkedin/usage` | signed in | The app's LinkedIn API calls today against its daily budget (counts only), calls per day, and the company's last sync |
+| `GET /api/v1/auth/me` | anyone | Who is signed in, their company, sign-in options; sets the CSRF cookie |
+| `POST /api/v1/auth/login` | anyone | Email and password → cookies |
+| `POST /api/v1/auth/refresh` | refresh cookie | New access and refresh tokens |
+| `POST /api/v1/auth/logout` | signed in | Ends this session |
+| `POST /api/v1/auth/password` | signed in | Change (or first set) your password |
+| `POST /api/v1/company/delete` | super admin | Delete the company and all its data, keeping your own account (password and the company's name). Its other members keep their accounts without a company and are signed out |
+| `POST /api/v1/auth/account/delete` | signed in | Delete your own account (password; a super admin also types the company name). A super admin's company is deleted with all its data; its other members keep their accounts without a company |
+| `GET /api/v1/auth/sessions` | signed in | Your signed-in devices |
+| `DELETE /api/v1/auth/sessions/<id>`, `POST /api/v1/auth/sessions/sign-out-others` | signed in | Sign out one other device, or all others |
+| `POST /api/v1/auth/password-reset/request` | anyone | Email a reset link |
+| `GET /api/v1/auth/password-reset/check?token=`, `POST /api/v1/auth/password-reset` | valid link | Which account; set the new password |
+| `GET /api/v1/auth/invitation?token=` | anyone | What an invitation link is for |
+| `POST /api/v1/auth/signup` | valid link | Personal details and password → account, signed in |
+| `POST /api/v1/auth/register` | anyone | Create an account: emails a confirmation link |
+| `POST /api/v1/auth/register/confirm` | valid link | Confirm the email → the person is created and signed in (409 when already confirmed) |
+| `POST /api/v1/auth/invitations/<id>/accept` | signed in, no company | Join the company that invited your email (as an admin) |
+| `GET /api/v1/auth/microsoft`, `GET /api/auth/callback` | anyone | Microsoft sign-in (also accepts a pending invitation) |
+| `GET /api/v1/company` | signed in | Your company's details, including `super_admin_id` (404 without a company) |
+| `POST /api/v1/company` | signed in, no company | Add your company (name, LinkedIn company page, website, industry, country): you become its super admin. The LinkedIn page (required) becomes its first tracked page and the one the app opens on |
+| `PUT /api/v1/company` | super admin | Change the company's name, website, country, industry, and the page the app opens on (`default_account_id`, a company page of this company) |
+| `GET /api/v1/team` | signed in | `company_id`, `super_admin_id`, `admin_ids`, members (invitations: super admin only) |
+| `POST /api/v1/team` | super admin | Invite an admin (`{"email": ...}`) |
+| `DELETE /api/v1/team/<id>` | super admin | Take an admin out of the company (not yourself); their account stays |
+| `POST /api/v1/team/<id>/transfer-ownership` | super admin | Make that admin the super admin; you become an admin |
+| `DELETE /api/v1/team/invitations/<id>`, `POST /api/v1/team/invitations/<id>/renew` | super admin | Revoke an invitation, or regenerate its link |
+| `PUT /api/v1/accounts/<id>`, `DELETE /api/v1/accounts/<id>` | super admin | Change a page's name and LinkedIn link; remove a page with its posts, numbers, leads, publishing queue and LinkedIn connection. The last page can't be removed |
+| `POST /api/v1/accounts` | super admin | Add a LinkedIn company page: its name and LinkedIn link (required; a company page, not a personal profile; each page once per company) |
+| `GET /api/v1/accounts/<id>/linkedin` | signed in | The page's LinkedIn connection and sync status (never the tokens) |
+| `POST /api/v1/accounts/<id>/linkedin/connect`, `POST .../linkedin/page`, `DELETE /api/v1/accounts/<id>/linkedin` | super admin | Connect the page to LinkedIn (returns LinkedIn's sign-in address), choose which of the member's pages it is, disconnect |
+| `POST /api/v1/accounts/<id>/linkedin/sync` | signed in | Sync the page's data now (`only_if_due`: only if the last attempt is over 6 hours old) |
+| `GET /api/v1/linkedin/usage` | signed in | The app's LinkedIn API calls today against its daily budget (counts only), calls per day, and the company's last sync |
 | `GET /api/linkedin/callback` | anyone, with a valid state | LinkedIn sends the browser back here; the state ties it to the owner who started (single use, 10 minutes) |
-| `GET /api/settings` | signed in | The company's settings |
-| `PUT /api/settings/<section>`, `POST /api/settings/<section>/reset` | super admin | Save or reset one section |
+| `GET /api/v1/settings` | signed in | The company's settings |
+| `PUT /api/v1/settings/<section>`, `POST /api/v1/settings/<section>/reset` | super admin | Save or reset one section |
 
 There is no endpoint to change a role: the only role change is a transfer of ownership.
 

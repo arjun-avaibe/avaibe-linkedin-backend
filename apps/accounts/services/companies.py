@@ -3,7 +3,6 @@ views check that). Pausing a company is platform upkeep, done by staff in the da
 
 from django.db import transaction
 from django.utils.text import slugify
-from pydantic import ValidationError
 
 from apps.accounts.services import AuthError
 from apps.accounts.services.audit import stamp
@@ -50,8 +49,8 @@ def create_for(user: User, data: dict) -> Company:
         if market:
             try:
                 settings_store.save("market", market, c.id, user.id)
-            except ValidationError as e:
-                raise AuthError("bad_market", e.errors()[0].get("msg", "Invalid value").removeprefix("Value error, "), status=400) from e
+            except settings_store.SettingsError as e:
+                raise AuthError("bad_market", e.errors[0]["msg"], status=400) from e
     return c
 
 

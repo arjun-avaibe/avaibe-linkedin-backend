@@ -1,22 +1,6 @@
-"""Reading request input: JSON bodies validated with core/schemas (422 with field errors) and query parameters."""
-
-from typing import TypeVar
-
-from pydantic import BaseModel, ValidationError
+"""Reading request input: JSON bodies validated with DRF serializers (422 with field errors) and query parameters."""
 
 from common.errors import fail
-
-M = TypeVar("M", bound=BaseModel)
-
-
-def parse(schema: type[M], data) -> M:
-    """Validate a request body with a Pydantic schema; 422 with field errors if invalid."""
-    if not isinstance(data, dict):
-        fail(422, "Expected a JSON object")
-    try:
-        return schema.model_validate(data)
-    except ValidationError as e:
-        fail(422, [{"loc": list(err.get("loc", ())), "msg": err.get("msg", "Invalid value")} for err in e.errors()])
 
 
 def flatten_errors(errors, loc: list | None = None) -> list[dict]:
