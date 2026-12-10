@@ -14,7 +14,7 @@ class AccountDocTests(TestCase):
         self.client = APIClient()
 
     def test_checklist_and_competitors(self):
-        from apps.pages.services.account_docs import competitor_names
+        from apps.brand.services.account_docs import competitor_names
 
         base = f"/api/v1/accounts/{self.acc.id}/docs"
         with as_owner():

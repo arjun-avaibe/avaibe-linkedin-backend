@@ -25,7 +25,7 @@ from typing import Any
 
 from django.db import transaction
 
-from apps.content.services import topics
+from apps.brand.services import topics
 from apps.workspace.services import market
 from common.constants.posts import PAGE_DAILY_FIELDS
 from common.timeutil import from_local

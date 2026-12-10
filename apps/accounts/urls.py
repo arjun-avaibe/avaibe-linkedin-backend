@@ -1,8 +1,10 @@
-"""Sign-in, sessions, password resets, invitations and sign-up: /api/v1/auth/..."""
+"""Sign-in, sessions, password resets, invitations and sign-up (/api/v1/auth/...), and the signed-in person's company
+and its team. The Microsoft callback is in config/urls.py: its address is registered with Microsoft, so it is not
+versioned."""
 
 from django.urls import path
 
-from apps.accounts import views as auth
+from apps.accounts.views import auth, company, team
 
 urlpatterns = [
     path("auth/me", auth.me),
@@ -23,4 +25,11 @@ urlpatterns = [
     path("auth/register", auth.register),
     path("auth/register/confirm", auth.register_confirm),
     path("auth/microsoft", auth.microsoft_login),
+    path("company", company.my_company),
+    path("company/delete", company.delete_company),
+    path("team", team.members),
+    path("team/<int:user_id>", team.member_detail),
+    path("team/<int:user_id>/transfer-ownership", team.transfer_ownership),
+    path("team/invitations/<int:invitation_id>", team.invitation_detail),
+    path("team/invitations/<int:invitation_id>/renew", team.invitation_renew),
 ]

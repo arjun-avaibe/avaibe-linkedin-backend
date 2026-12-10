@@ -17,8 +17,8 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from apps.accounts.auth.permissions import allowed_account_ids, check_account
-from apps.content.serializers import KnowledgeInSerializer, KnowledgeSourceSerializer
-from apps.content.services import knowledge
+from apps.brand.serializers import KnowledgeInSerializer, KnowledgeSourceSerializer
+from apps.brand.services import knowledge
 from common.errors import NO_CONTENT, fail
 from common.params import int_param, validate
 from core.models import Account, Company, KnowledgeSource

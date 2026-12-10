@@ -14,8 +14,8 @@ from rest_framework.response import Response
 
 from apps.accounts.auth.authentication import CurrentUser
 from apps.accounts.auth.permissions import default_account_id, require_superadmin
+from apps.accounts.serializers import InvitationSerializer, InviteSerializer, MemberSerializer
 from apps.accounts.services import emails, invitations, team
-from apps.workspace.serializers import InvitationSerializer, InviteSerializer, MemberSerializer
 from common.conf import FRONTEND_URL, email_configured
 from common.errors import NO_CONTENT, fail
 from common.params import validate

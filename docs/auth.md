@@ -4,7 +4,7 @@ How people sign in, how companies are kept apart, and how the tables relate.
 
 - Models: `core/models/{users,companies,auth_tokens,base}.py`
 - Logic: `apps/accounts/services/` (no HTTP), `apps/workspace/services/settings_store.py`
-- HTTP: `apps/accounts/auth/` (authentication, permissions, cookies), `apps/accounts/views.py` (sign-in), `apps/workspace/views/{company,team,settings}.py`; routes under `/api/v1/`
+- HTTP: `apps/accounts/auth/` (authentication, permissions, cookies), `apps/accounts/views/` (auth.py: sign-in; company.py, team.py), `apps/workspace/views/settings.py`; routes under `/api/v1/`
 - Tests: `tests/test_auth_*.py` (roles, sign-in, sign-up, invitations, password reset, account deletion; shared set-up in `auth_base.py`), `tests/test_company_settings.py`
 - Migrations: `0022` to `0038` (listed at the end)
 
@@ -104,7 +104,7 @@ their id, `admin` for anyone else in the company, and none without a company. St
 
 `created_at`, `updated_at`, `created_by` and `updated_by` come from one abstract model, `core/models/base.py: Audited`.
 `users`, `companies` and `company_settings` all use it, so the definition is the same everywhere. Services fill
-`created_by` / `updated_by` with the acting person's `users.id` (`apps/accounts/services/audit.py: stamp()`). NULL means the
+`created_by` / `updated_by` with the acting person's `users.id` (`common/audit.py: stamp()`). NULL means the
 system: a migration or a command.
 
 ### The super admin and the keys

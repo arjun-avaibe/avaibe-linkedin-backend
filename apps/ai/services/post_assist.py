@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from apps.ai import claude
 from apps.ai.services.context import POST_PARTS, VISUAL_NAME, details_block, draft_block, fill, post_context, timing_block
-from apps.content.services import knowledge
+from apps.brand.services import knowledge
 from common.conf import CLAUDE_MODEL
 from common.timeutil import now_utc
 from core.models import Account, AIRun

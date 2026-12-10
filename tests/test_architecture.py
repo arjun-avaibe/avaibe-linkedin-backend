@@ -31,6 +31,28 @@ FORBIDDEN = [
     ("**/*.py", r"^dev_tools(\.|$)", "production code never depends on development tools"),
 ]
 
+# The apps, bottom to top (AGENTS.md, "App dependency order"). An app's services, serializers and helpers may import
+# only apps further up this list; views, urls and management commands are the composition layer and may use any app.
+# linkedin_client is the LinkedIn gateway: it imports no app at all.
+APP_ORDER = [
+    "linkedin_client",
+    "workspace",
+    "accounts",
+    "pages",
+    "brand",
+    "analytics",
+    "content",
+    "ingestion",
+    "linkedin_connect",
+    "publishing",
+    "recommendations",
+    "leads",
+    "ai",
+    "ops",
+]
+ENTRY_POINTS = ("views.py", "urls.py")
+ENTRY_POINT_DIRS = ("views/", "management/")
+
 # Removed for good (see docs/ARCHITECTURE.md, "Decisions"). Bringing one back is a product decision, not a refactor.
 REMOVED = {
     r"\bLinkedInConnection\b|\bOAuthState\b|member_client|w_member_social": "publishing to personal LinkedIn profiles",
@@ -44,7 +66,7 @@ REMOVED = {
 MARKET_WORDS = r"\b(UAE|Asia/Dubai|AED)\b"
 MARKET_WORDS_ALLOWED = {
     "common/constants/markets.py": "the presets: the one place for country, zone and currency values",
-    "apps/content/services/calendar_data.py": "the dates of each country's calendar (holiday names like UAE National Day)",
+    "apps/workspace/services/calendar_data.py": "the dates of each country's calendar (holiday names like UAE National Day)",
 }
 
 
@@ -111,6 +133,26 @@ class StructureTests(SimpleTestCase):
                     continue
                 problems += [f"{rel}:{line} imports {mod} ({why})" for line, mod in imports(f) if re.search(banned, mod)]
         self.assertEqual(problems, [], "Imports against the layer rule (docs/ARCHITECTURE.md):\n" + "\n".join(problems))
+
+    def test_apps_depend_downwards(self):
+        position = {app: i for i, app in enumerate(APP_ORDER)}
+        apps_dir = ROOT / "apps"
+        unlisted = sorted(d.name for d in apps_dir.iterdir() if (d / "__init__.py").exists() and d.name not in position)
+        self.assertEqual(unlisted, [], "Add each app to APP_ORDER (and to AGENTS.md):\n" + "\n".join(unlisted))
+        problems = []
+        for app in APP_ORDER:
+            for f in (apps_dir / app).rglob("*.py"):
+                inside = f.relative_to(apps_dir / app).as_posix()
+                if "__pycache__" in inside or inside in ENTRY_POINTS or inside.startswith(ENTRY_POINT_DIRS):
+                    continue
+                for line, mod in imports(f):
+                    parts = mod.split(".")
+                    if parts[0] != "apps" or len(parts) < 2 or parts[1] == app:
+                        continue
+                    other = parts[1]
+                    if app == "linkedin_client" or position.get(other, len(APP_ORDER)) >= position[app]:
+                        problems.append(f"apps/{app}/{inside}:{line} imports {mod} ({other} is not below {app})")
+        self.assertEqual(problems, [], "An app imports one that is not below it (AGENTS.md, App dependency order):\n" + "\n".join(problems))
 
     def test_settings_are_read_in_one_place(self):
         """The app reads the environment only in common/conf.py (Django wiring: config/)."""

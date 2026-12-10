@@ -6,7 +6,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from apps.content.services import knowledge
+from apps.brand.services import knowledge
 from core.models import Account, Company, KnowledgeChunk, KnowledgeSource, User
 from tests.factories import sign_in
 

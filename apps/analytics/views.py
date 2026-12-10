@@ -7,7 +7,7 @@ from apps.accounts.auth.permissions import check_account
 from apps.analytics.serializers import SimilarSerializer
 from apps.analytics.services import performance as a
 from apps.analytics.services import reports, similar
-from apps.analytics.services import suggestions as sugg
+from apps.recommendations.services import rules as sugg
 from common.constants.posts import CHECKPOINT_HOURS
 from common.errors import fail
 from common.params import choice_param, int_param, validate

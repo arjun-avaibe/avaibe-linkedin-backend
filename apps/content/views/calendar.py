@@ -8,7 +8,7 @@ from rest_framework.response import Response
 
 from apps.accounts.auth.permissions import check_account
 from apps.content.services import calendar as cal
-from apps.content.services import calendar_data
+from apps.workspace.services import calendar_data
 from common.errors import fail
 from common.params import int_param
 from core.models import Account

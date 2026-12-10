@@ -15,7 +15,7 @@ import re
 from statistics import median
 
 from apps.analytics.services import performance as a
-from apps.content.services import topics as topic_rules
+from apps.brand.services import topics as topic_rules
 from apps.workspace.services import market
 from core.models import Post
 

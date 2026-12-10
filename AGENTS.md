@@ -73,58 +73,67 @@ avaibe-linkedin-backend/
 │   └── wsgi.py, asgi.py      Server entry points
 │
 ├── apps/                     One registered Django app per domain area (apps/<x>/apps.py, label "<x>"; the module
-│                             names follow docs/design/)
-│   ├── accounts/             People and sign-in: users, passwords, sessions, invitations, sign-up, Microsoft
+│                             names follow docs/design/). Listed bottom to top: an app builds only on those above
+│                             it in this list (section 4, App dependency order)
+│   ├── linkedin_client/      THE single gateway to LinkedIn's HTTP API. Nothing else calls LinkedIn; imports no app
+│   │   ├── community_api.py  Community Management API reader/writer (real API or the local mock), versioned header
+│   │   ├── oauth.py          LinkedIn OAuth 2.0: consent address, code and refresh-token swaps
+│   │   └── standardized.py   LinkedIn's fixed codes (company size)
+│   ├── workspace/            The company's configuration: Settings sections and the market profile
+│   │   ├── services/         settings_store.py (Settings sections per company), market.py (countries, time zone,
+│   │   │                     currency, posting hours: saved values, else presets), calendar_data.py (each
+│   │   │                     country's holidays and events)
+│   │   └── views/settings.py, urls.py, serializers.py (the Settings section serializers)
+│   ├── accounts/             People, sign-in and the company: users, passwords, sessions, invitations, sign-up,
+│   │   │                     Microsoft, company details and the team
 │   │   ├── auth/             Who is asking and what they may do: authentication.py (JWT cookie, IsSignedIn),
 │   │   │                     permissions.py (require_superadmin, check_account, allowed_account_ids),
 │   │   │                     cookies.py, client_ip.py (visitor IP behind proxies), middleware.py, admin_backend.py
 │   │   ├── services/         tokens, signin, signups, sessions, invitations, resets, passwords, ratelimit, emails,
-│   │   │                     companies, team, account_deletion, microsoft, addresses, names, audit (re-exports AuthError from common/exceptions.py)
+│   │   │                     companies, team, account_deletion, addresses, names (re-exports AuthError from
+│   │   │                     common/exceptions.py)
 │   │   ├── microsoft.py      MSAL client for Microsoft Entra ID
 │   │   ├── management/commands/  create_owner (first owner of an existing company), grant_staff (/admin access)
-│   │   └── views.py, urls.py, serializers.py   /api/v1/auth/... (+ the Microsoft callback, see config/urls.py)
-│   ├── workspace/            The customer company itself: company details, team, Settings, market profile
-│   │   ├── services/         settings_store.py (Settings sections per company), market.py (countries, time zone,
-│   │   │                     currency, posting hours: saved values, else presets)
-│   │   └── views/ (company, team, settings), urls.py, serializers.py
+│   │   ├── views/            auth.py (/api/v1/auth/...; the Microsoft callback is in config/urls.py), company.py
+│   │   │                     (/api/v1/company), team.py (/api/v1/team...)
+│   │   └── urls.py, serializers.py (sign-in, sign-up, company, members, invitations)
 │   ├── pages/                The LinkedIn company pages a company tracks (model `Account`), their audience and
-│   │   │                     daily numbers, and shared page documents (checklist, competitors)
-│   │   ├── services/account_docs.py
-│   │   └── views/ (pages, audience, docs), urls.py, serializers.py
+│   │   │                     daily numbers
+│   │   └── views/ (pages, audience), urls.py, serializers.py
+│   ├── brand/                The Brand screen: the company knowledge base, each page's shared documents
+│   │   │                     (checklist, competitors) and the company's content topics
+│   │   ├── services/         knowledge.py (sources, chunks, search), account_docs.py (page documents), topics.py
+│   │   │                     (suggest a topic, industry and CTA for a post from the company's topics)
+│   │   └── views/ (knowledge, docs), urls.py, serializers.py
+│   ├── analytics/            Numbers and analysis (no models of its own yet)
+│   │   ├── services/         metrics.py (engagements, rates, shares), performance.py (posts as rows, labels),
+│   │   │                     reports.py (overview, formats, best times, consistency), timing.py (best-time model),
+│   │   │                     segments.py, similar.py (similar posts)
+│   │   └── views.py, urls.py, serializers.py
+│   ├── content/              What gets posted: posts and snapshots, the planner, the calendar
+│   │   ├── services/         planner.py (queue: approve, files, Mark as posted), calendar.py
+│   │   ├── serializers.py    Request serializers and the post / snapshot / planned-post response shapes
+│   │   └── views/ (posts, planner, plan_import, calendar), urls.py
+│   ├── ingestion/            Getting data in
+│   │   ├── services/sync.py  Pull a connected page from LinkedIn into our tables (matches posts imported earlier)
+│   │   ├── services/imports/ csv_import.py, linkedin_export.py (LinkedIn's export files), plan_excel.py (Excel plan)
+│   │   └── views.py, urls.py  /api/v1/import/... (rows are checked with the content serializers)
 │   ├── linkedin_connect/     Connecting a page to LinkedIn: OAuth, choosing the page, token refresh, API usage
 │   │   ├── services/connection.py   connect, choose page, keep tokens fresh, run syncs in a background thread
 │   │   ├── services/usage.py        count LinkedIn calls (SyncRun) against the daily budget; pause when over
 │   │   ├── management/commands/linkedin_tokens.py  connect a page with tokens made in LinkedIn's developer portal
 │   │   └── views.py, urls.py, serializers.py   (+ the LinkedIn OAuth callback, see config/urls.py)
-│   ├── linkedin_client/      THE single gateway to LinkedIn's HTTP API. Nothing else calls LinkedIn
-│   │   ├── community_api.py  Community Management API reader/writer (real API or the local mock), versioned header
-│   │   ├── oauth.py          LinkedIn OAuth 2.0: consent address, code and refresh-token swaps
-│   │   └── standardized.py   LinkedIn's fixed codes (company size)
-│   ├── ingestion/            Getting data in
-│   │   ├── services/sync.py  Pull a connected page from LinkedIn into our tables (matches posts imported earlier)
-│   │   ├── services/imports/ csv_import.py, linkedin_export.py (LinkedIn's export files), plan_excel.py (Excel plan)
-│   │   └── views.py, urls.py  /api/v1/import/... (rows are checked with the content serializers)
-│   ├── analytics/            Numbers and analysis (no models of its own yet)
-│   │   ├── services/         metrics.py (engagements, rates, shares), performance.py (posts as rows, labels),
-│   │   │                     reports.py (overview, formats, best times, consistency), timing.py (best-time model),
-│   │   │                     segments.py, similar.py (similar posts), suggestions.py (rule-based suggestions)
+│   ├── publishing/           Post now: services.py posts text, image, link and poll posts through LinkedIn's Posts API
+│   ├── recommendations/      Suggestions: the rules that make them, the team's decisions (Implemented / Later / Not
+│   │   │                     implemented) and tracking whether implemented ones worked (30 days before / after)
+│   │   ├── services/         rules.py (rule-based suggestions), decisions.py, tracking.py
 │   │   └── views.py, urls.py, serializers.py
+│   ├── leads/                Leads and the sales pipeline: services.py, views.py, urls.py, serializers.py
 │   ├── ai/                   Claude features
 │   │   ├── claude.py         Anthropic client: client(), api_errors(), AIError, pricing, token accounting
 │   │   ├── services/         ideas, trends, research, post_assist, chat, compare, usage (daily caps, AIRun),
 │   │   │                     context.py (company context and fill() placeholders for prompts)
 │   │   └── views.py, urls.py, serializers.py
-│   ├── content/              What gets posted: posts and snapshots, the planner, calendar, knowledge base
-│   │   ├── services/         planner.py (queue: approve, files, Mark as posted), calendar.py, calendar_data.py
-│   │   │                     (holidays and events per country), knowledge.py (sources, chunks, search), topics.py
-│   │   ├── serializers.py    Request serializers and the post / snapshot response shapes
-│   │   └── views/ (posts, planner, plan_import, calendar, knowledge), urls.py
-│   ├── publishing/           Post now: services.py posts text, image, link and poll posts through LinkedIn's Posts API
-│   ├── recommendations/      Decisions on suggestions (Implemented / Later / Not implemented) and tracking whether
-│   │   │                     implemented ones worked (30 days before / after, the team's verdict)
-│   │   ├── services/decisions.py, services/tracking.py
-│   │   └── views.py, urls.py, serializers.py
-│   ├── leads/                Leads and the sales pipeline: services.py, views.py, urls.py, serializers.py
 │   └── ops/                  Platform upkeep: views.py = GET /api/health (database reachable; ?whoami=1)
 │
 ├── common/                   Shared by every app; imports no app, model or service code (tested)
@@ -138,6 +147,7 @@ avaibe-linkedin-backend/
 │   │                         LocalDateTimeField (in), IsoDateTimeField (out), RawTextField (str as sent),
 │   │                         NullableTextField (str | None as sent), OptionalTextField (trimmed, blank -> None), choice()
 │   ├── fields.py             The cleaning rules behind them (email, phone, LinkedIn link, names)
+│   ├── audit.py              stamp(): fills created_by / updated_by from whoever is acting
 │   ├── errors.py             fail(status, detail), the {"detail": ...} error shape, DRF exception handler
 │   ├── exceptions.py         AuthError (plain Python; apps/accounts/services re-exports it)
 │   ├── timeutil.py           UTC storage, the company's local time, posting slots
@@ -212,7 +222,23 @@ common (conf, constants, params, errors, timeutil...)                 shared hel
 - **No fixed market** (**tested**): a country, time zone, currency, industry or customer name is never written into
   the code. Read the company's market profile (`apps/workspace/services/market.py`); presets go in
   `common/constants/markets.py`; Claude prompts use `context.fill()` placeholders. Only the presets and
-  `apps/content/services/calendar_data.py` may name a country.
+  `apps/workspace/services/calendar_data.py` may name a country.
+
+### App dependency order (tested)
+
+Apps build on each other in one direction, bottom to top:
+
+```
+linkedin_client → workspace → accounts → pages → brand → analytics → content → ingestion
+                → linkedin_connect → publishing → recommendations → leads → ai → ops
+```
+
+- An app's services, serializers and helpers import **only apps to their left** (**tested**:
+  `test_apps_depend_downwards`, list `APP_ORDER`). `linkedin_client` imports no app at all.
+- **Views, `urls.py` and management commands are the composition layer**: they may call any app's services and
+  serializers. Put code that needs two apps in the higher app, or in the view.
+- A new app must be added to `APP_ORDER` in `tests/test_architecture.py` and to the folder map above (**tested**).
+- If a lower app needs something from a higher one, move that piece down; never import upwards.
 
 ### One place for each thing
 
@@ -259,7 +285,7 @@ Ask the product owner before touching any of these (history in [docs/DECISIONS.m
 | I need to... | Put it in |
 |---|---|
 | Add an endpoint | a view in `apps/<app>/views.py` (or `views/<area>.py`), its route in `apps/<app>/urls.py`, a serializer in `apps/<app>/serializers.py`, the path in the frontend's `src/lib/api-config.ts`, a row in `docs/API_CONTRACT.md`, a test in `tests/test_<area>.py` |
-| Add a new domain area | a new package `apps/<name>/` with `__init__.py`, `apps.py` (AppConfig, `label = "<name>"`), `urls.py`, `views.py`, `serializers.py`, `services.py`; add `"apps.<name>"` to `INSTALLED_APPS` in `config/settings/base.py`; mount `urls.py` in `config/urls.py` (`API_V1`); add it to the folder map above |
+| Add a new domain area | a new package `apps/<name>/` with `__init__.py`, `apps.py` (AppConfig, `label = "<name>"`), `urls.py`, `views.py`, `serializers.py`, `services.py`; add `"apps.<name>"` to `INSTALLED_APPS` in `config/settings/base.py`, mount `urls.py` in `config/urls.py` (`API_V1`), place it in `APP_ORDER` (tests/test_architecture.py) and in the folder map above |
 | Add a management command | `apps/<app>/management/commands/<name>.py` in the app it belongs to |
 | Add or change a table | `core/models/<area>.py` (until phase 0b), export it from `core/models/__init__.py`, `makemigrations`, update `docs/DATA_MODEL.md` |
 | Calculate, decide, import, change state | a function in the app's `services` |

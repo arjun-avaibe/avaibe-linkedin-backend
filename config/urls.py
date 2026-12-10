@@ -6,7 +6,7 @@ from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 
-from apps.accounts import views as accounts_views
+from apps.accounts.views import auth as accounts_views
 from apps.linkedin_connect import views as linkedin_views
 from apps.ops import views as ops_views
 
@@ -20,6 +20,7 @@ API_V1 = [
     path("", include("apps.accounts.urls")),
     path("", include("apps.workspace.urls")),
     path("", include("apps.pages.urls")),
+    path("", include("apps.brand.urls")),
     path("", include("apps.linkedin_connect.urls")),
     path("", include("apps.content.urls")),
     path("", include("apps.analytics.urls")),

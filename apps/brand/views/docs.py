@@ -4,7 +4,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from apps.accounts.auth.permissions import check_account
-from apps.pages.serializers import KINDS
+from apps.brand.serializers import KINDS
 from common.errors import fail
 from common.params import validate
 from common.timeutil import as_utc

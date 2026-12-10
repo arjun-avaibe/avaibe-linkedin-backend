@@ -37,7 +37,7 @@ class AnalyticsWithImportedPostsTests(TestCase):
         from datetime import datetime, timedelta, timezone
 
         from apps.ai.services import ideas
-        from apps.analytics.services import suggestions
+        from apps.recommendations.services import rules as suggestions
 
         start = datetime(2026, 6, 1, 6, tzinfo=timezone.utc)
         for i in range(36):

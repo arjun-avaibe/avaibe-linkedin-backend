@@ -23,7 +23,7 @@ in the same commit as a route change.
 | GET | `/api/auth/callback` | anyone | Microsoft sends the browser back here after sign-in (registered redirect URI) |
 | GET | `/api/linkedin/callback` | anyone, valid state | LinkedIn sends the browser back here after a page admin approves the connection (registered redirect URL) |
 
-## accounts: sign-in (`apps/accounts`)
+## accounts: sign-in, company, team (`apps/accounts`)
 
 | Method | Path | Who | What |
 |---|---|---|---|
@@ -45,11 +45,6 @@ in the same commit as a route change.
 | POST | `/api/v1/auth/register` | anyone | Create an account: emails a confirmation link |
 | POST | `/api/v1/auth/register/confirm` | valid link | Confirm the email → the person is created and signed in |
 | GET | `/api/v1/auth/microsoft` | anyone | Start Microsoft sign-in (full-page redirect) |
-
-## workspace: company, team, settings (`apps/workspace`)
-
-| Method | Path | Who | What |
-|---|---|---|---|
 | GET | `/api/v1/company` | signed in | Your company (404 without one) |
 | POST | `/api/v1/company` | signed in, no company | Add your company; you become its owner; its LinkedIn page becomes the first page |
 | PUT | `/api/v1/company` | owner | Change name, website, country, industry, default page |
@@ -60,6 +55,11 @@ in the same commit as a route change.
 | POST | `/api/v1/team/<user_id>/transfer-ownership` | owner | Make that admin the owner |
 | DELETE | `/api/v1/team/invitations/<invitation_id>` | owner | Revoke an invitation |
 | POST | `/api/v1/team/invitations/<invitation_id>/renew` | owner | New link for an invitation |
+
+## workspace: settings (`apps/workspace`)
+
+| Method | Path | Who | What |
+|---|---|---|---|
 | GET | `/api/v1/settings` | signed in | All Settings sections (audience, performance, brand, market...) |
 | GET | `/api/v1/settings/claude` | signed in | Whether Claude is configured, and today's usage |
 | PUT | `/api/v1/settings/<section>` | owner | Save one section |
@@ -75,6 +75,14 @@ in the same commit as a route change.
 | DELETE | `/api/v1/accounts/<account_id>` | owner | Remove a page with everything under it (not the last one) |
 | GET | `/api/v1/accounts/<account_id>/page-audience` | signed in | Follower and visitor demographics |
 | GET | `/api/v1/accounts/<account_id>/page-daily` | signed in | Page numbers per day |
+
+## brand: knowledge base and page documents (`apps/brand`)
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| GET, POST | `/api/v1/knowledge` | signed in | Knowledge sources; add one (text or file) |
+| GET | `/api/v1/knowledge/search` | signed in | Search the knowledge base |
+| GET, PUT, DELETE | `/api/v1/knowledge/<source_id>` | signed in | One source |
 | GET, PUT | `/api/v1/accounts/<account_id>/docs/<kind>` | signed in | A shared page document (checklist, competitors) |
 
 ## linkedin_connect (`apps/linkedin_connect`)
@@ -88,7 +96,7 @@ in the same commit as a route change.
 | POST | `/api/v1/accounts/<account_id>/linkedin/sync` | signed in | Sync now (`only_if_due`: only if the last attempt is over 6 hours old) |
 | GET | `/api/v1/linkedin/usage` | signed in | LinkedIn API calls today against the daily budget, per day, last sync |
 
-## content: posts, planner, calendar, knowledge (`apps/content`)
+## content: posts, planner, calendar (`apps/content`)
 
 | Method | Path | Who | What |
 |---|---|---|---|
@@ -98,9 +106,6 @@ in the same commit as a route change.
 | PUT | `/api/v1/posts/<post_id>/audience` | signed in | A post's audience breakdown |
 | GET | `/api/v1/calendar` | signed in | Calendar for a date range: posts, planned posts, holidays, events, best times |
 | GET | `/api/v1/calendar/items` | signed in | Calendar items only |
-| GET, POST | `/api/v1/knowledge` | signed in | Knowledge sources; add one (text or file) |
-| GET | `/api/v1/knowledge/search` | signed in | Search the knowledge base |
-| GET, PUT, DELETE | `/api/v1/knowledge/<source_id>` | signed in | One source |
 | GET, POST | `/api/v1/planner` | signed in | The publishing queue; add a planned post |
 | GET | `/api/v1/planner/import/template` | signed in | The Excel plan template |
 | POST | `/api/v1/planner/import` | signed in | Import a plan from Excel |

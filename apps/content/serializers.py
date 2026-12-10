@@ -2,8 +2,8 @@
 
 Requests (validated with common.params.validate): PostSerializer, SnapshotInSerializer, PostAudienceSerializer
 (posts and the rows of the CSV import), PlannedPostInSerializer, MarkPostedSerializer (the publishing queue and the
-rows of the Excel plan import), KnowledgeInSerializer.
-Responses: SnapshotSerializer, PlannedPostSerializer, KnowledgeSourceSerializer, and post_out() for a post with its
+rows of the Excel plan import).
+Responses: SnapshotSerializer, PlannedPostSerializer, and post_out() for a post with its
 snapshots and audience (the derived numbers come from apps/analytics/services/metrics.py).
 """
 
@@ -12,7 +12,6 @@ from typing import Any
 from rest_framework import serializers
 
 from apps.analytics.services.metrics import click_rate, engagement_rate, engagements, post_shares, post_summary
-from apps.content.services import knowledge
 from common.constants.posts import AUDIENCE_DIMENSIONS, CHECKPOINT_HOURS, FORMATS, GOALS, METRIC_FIELDS
 from common.constants.publishing import CAROUSEL_THEMES, PLANNED_FORMATS, POLL_DURATIONS
 from common.fields import URL_PATTERN
@@ -20,7 +19,7 @@ from common.params import flatten_errors
 from common.serializer_fields import IsoDateTimeField, LocalDateTimeField, OptionalTextField, StrictSerializer, choice
 from common.text import normalise_hashtags
 from common.timeutil import as_utc, slot_label, to_local
-from core.models import KnowledgeSource, PlannedPost, Post, Snapshot
+from core.models import PlannedPost, Post, Snapshot
 
 
 def _optional_local_time() -> LocalDateTimeField:
@@ -192,15 +191,6 @@ class MarkPostedSerializer(serializers.Serializer):
     post_url = serializers.CharField(min_length=10, max_length=500)
 
 
-# ---- the company knowledge base
-class KnowledgeInSerializer(StrictSerializer):
-    title = serializers.CharField(min_length=1, max_length=200, trim_whitespace=False)
-    # the service checks the 200,000-character limit after cleaning
-    content = serializers.CharField(min_length=1, max_length=210_000, trim_whitespace=False)
-    # empty = applies to every account
-    account_ids = serializers.ListField(child=serializers.IntegerField(), max_length=50, required=False, default=list)
-
-
 # ---- responses
 def _passthrough(cls, names):
     """Add read-only fields that return the attribute exactly as stored."""
@@ -297,40 +287,3 @@ class PlannedPostSerializer(serializers.Serializer):
 
     def get_keywords(self, p: PlannedPost) -> list:
         return p.keywords or []
-
-
-class KnowledgeSourceSerializer(serializers.Serializer):
-    """A knowledge source. Context: "counted" (the rows carry their chunk count as .n, saves a query) and "full" (add
-    the content and its section count)."""
-
-    id = serializers.ReadOnlyField()
-    title = serializers.ReadOnlyField()
-    kind = serializers.ReadOnlyField()
-    file_name = serializers.ReadOnlyField()
-    chars = serializers.ReadOnlyField()
-    chunks = serializers.SerializerMethodField()
-    account_ids = serializers.SerializerMethodField()
-    created_by = serializers.SerializerMethodField()
-    updated_by = serializers.SerializerMethodField()
-    created_at = IsoDateTimeField()
-    updated_at = IsoDateTimeField()
-
-    def get_chunks(self, s: KnowledgeSource) -> int:
-        n = getattr(s, "n", None) if self.context.get("counted") else None
-        return n if n is not None else s.chunk_items.count()
-
-    def get_account_ids(self, s: KnowledgeSource) -> list[int]:
-        return sorted(a.id for a in s.accounts.all())
-
-    def get_created_by(self, s: KnowledgeSource) -> str | None:
-        return s.created_by.email if s.created_by_id else None
-
-    def get_updated_by(self, s: KnowledgeSource) -> str | None:
-        return s.updated_by.email if s.updated_by_id else None
-
-    def to_representation(self, s: KnowledgeSource) -> dict:
-        out = super().to_representation(s)
-        if self.context.get("full"):
-            out["content"] = s.content
-            out["sections"] = knowledge.section_count(s.content)
-        return out

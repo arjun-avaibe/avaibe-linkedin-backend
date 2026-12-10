@@ -1,8 +1,8 @@
-"""Posts, the planner, the calendar and the knowledge base."""
+"""Posts, the planner and the calendar."""
 
 from django.urls import path
 
-from apps.content.views import calendar, knowledge, plan_import, planner, posts
+from apps.content.views import calendar, plan_import, planner, posts
 
 urlpatterns = [
     path("posts", posts.posts),
@@ -11,9 +11,6 @@ urlpatterns = [
     path("posts/<int:post_id>/audience", posts.audience),
     path("calendar", calendar.calendar),
     path("calendar/items", calendar.calendar_items),
-    path("knowledge", knowledge.sources),
-    path("knowledge/search", knowledge.search),
-    path("knowledge/<int:source_id>", knowledge.source_detail),
     path("planner", planner.planned),
     path("planner/import/template", plan_import.template),
     path("planner/import", plan_import.import_plan),

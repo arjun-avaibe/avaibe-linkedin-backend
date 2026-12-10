@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     "apps.accounts",
     "apps.workspace",
     "apps.pages",
+    "apps.brand",
     "apps.linkedin_connect",
     "apps.linkedin_client",
     "apps.ingestion",

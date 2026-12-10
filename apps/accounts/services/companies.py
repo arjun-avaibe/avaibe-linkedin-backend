@@ -5,8 +5,8 @@ from django.db import transaction
 from django.utils.text import slugify
 
 from apps.accounts.services import AuthError
-from apps.accounts.services.audit import stamp
 from apps.workspace.services import settings_store
+from common.audit import stamp
 from common.constants.accounts import SHOWN_KINDS
 from core.models import Account, Company, User
 

@@ -20,7 +20,7 @@ from apps.ai import claude
 from apps.ai.services.context import fill, search_location
 from apps.ai.services.ideas import RUNNING_STALE, build_context
 from apps.ai.services.research import PRICE_PER_SEARCH
-from apps.content.services import knowledge
+from apps.brand.services import knowledge
 from common.conf import CLAUDE_MODEL
 from common.timeutil import local_zone, now_utc, to_local
 from core.models import Account, AIRun

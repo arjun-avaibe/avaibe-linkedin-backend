@@ -15,8 +15,8 @@ from contextvars import ContextVar
 from copy import deepcopy
 from typing import Any
 
-from apps.accounts.services.audit import stamp
 from apps.workspace.serializers import SETTINGS_SERIALIZERS
+from common.audit import stamp
 from common.params import flatten_errors
 from core.models import CompanySetting
 
@@ -84,7 +84,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "work_days": [],  # 0 = Monday ... 6 = Sunday
         "posting_start": None,  # hour, local time
         "posting_end": None,
-        # The company's post topics, used to tag imported posts from their captions (apps/content/services/topics.py):
+        # The company's post topics, used to tag imported posts from their captions (apps/brand/services/topics.py):
         # {"name", "keywords": [regular expressions], "industry", "rule": "" | "opening" | "fallback", "covers": [names]}
         "topics": [],
     },

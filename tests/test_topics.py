@@ -2,7 +2,7 @@
 
 from django.test import TestCase
 
-from apps.content.services import topics
+from apps.brand.services import topics
 from apps.workspace.services import market, settings_store
 from core.models import Company
 

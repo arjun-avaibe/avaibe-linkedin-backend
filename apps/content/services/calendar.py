@@ -10,8 +10,7 @@ from typing import Any
 
 from apps.analytics.services import performance as a
 from apps.analytics.services import timing
-from apps.content.services import calendar_data
-from apps.workspace.services import market
+from apps.workspace.services import calendar_data, market
 from common.constants.markets import COUNTRIES
 from common.constants.posts import CHECKPOINT_HOURS
 from common.text import first_line

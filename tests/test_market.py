@@ -312,7 +312,7 @@ class CalendarTests(TestCase):
     def items(self, **saved):
         from datetime import date
 
-        from apps.content.services import calendar_data
+        from apps.workspace.services import calendar_data
 
         settings_store.save("market", saved, self.co.id)
         market.use_company(self.co.id)
@@ -334,8 +334,8 @@ class CalendarTests(TestCase):
         self.assertTrue(any(i["tag"] == "summer" for i in its))
 
     def test_every_offered_country_has_its_holidays(self):
-        from apps.content.services import calendar_data
         from apps.content.services.calendar import holidays_missing
+        from apps.workspace.services import calendar_data
         from common.constants.markets import COUNTRIES
 
         self.assertEqual([c for c in COUNTRIES if not calendar_data.public_holidays(c)], [])
@@ -344,7 +344,7 @@ class CalendarTests(TestCase):
         self.assertEqual(holidays_missing(), [])
 
     def test_days_of_one_holiday_are_joined(self):
-        from apps.content.services import calendar_data
+        from apps.workspace.services import calendar_data
 
         eid = next(r for r in calendar_data.public_holidays("SA") if r[2] == "Eid al-Fitr" and r[0].startswith("2026"))
         self.assertEqual((eid[0], eid[1]), ("2026-03-19", "2026-03-24"))  # four days plus the observed ones

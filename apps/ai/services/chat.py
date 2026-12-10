@@ -8,7 +8,7 @@ from apps.ai import claude
 from apps.ai.services import research as web
 from apps.ai.services.context import draft_block, fill, post_context
 from apps.ai.services.post_assist import attachment_block
-from apps.content.services import knowledge
+from apps.brand.services import knowledge
 from common.conf import CLAUDE_MODEL
 from common.constants.ai import POST_CHAT_MAX_MESSAGES
 from common.timeutil import now_utc

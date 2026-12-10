@@ -6,9 +6,9 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from apps.accounts.auth.permissions import require_superadmin
+from apps.accounts.serializers import CompanyOutSerializer, CompanySerializer, CompanyUpdateSerializer, DeleteCompanySerializer
 from apps.accounts.services import account_deletion
 from apps.accounts.services import companies as company_service
-from apps.workspace.serializers import CompanyOutSerializer, CompanySerializer, CompanyUpdateSerializer, DeleteCompanySerializer
 from common.errors import fail
 from common.params import validate
 from core.models import Company, User

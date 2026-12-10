@@ -3,6 +3,22 @@
 Confirmed decisions, newest first. Add one here when the product owner decides something that shapes the code. A
 decision marked **owner** is changed only by the product owner.
 
+## 2026-12-11: Clean app boundaries
+
+- **A brand app.** The company knowledge base, each page's shared documents (checklist, competitors) and the content
+  topics moved out of content and pages into `apps/brand/`. They are company knowledge that analytics, ingestion and
+  ai read, not posts or page settings. Routes are unchanged.
+- **Suggestion rules in recommendations.** `apps/analytics/services/suggestions.py` became
+  `apps/recommendations/services/rules.py`: analytics measures, recommendations decides what to suggest and tracks it.
+- **Company and team views in accounts.** The company and team endpoints (and their serializers) moved from workspace
+  to `apps/accounts/views/` (`auth.py`, `company.py`, `team.py`), next to the services they call. Workspace keeps the
+  Settings sections, the market profile and each country's calendar data (`calendar_data.py`, moved from content).
+  `stamp()` moved to `common/audit.py` because every app uses it.
+- **One app dependency order, tested.** linkedin_client → workspace → accounts → pages → brand → analytics → content →
+  ingestion → linkedin_connect → publishing → recommendations → leads → ai → ops. Services, serializers and helpers
+  import only apps lower in the order; views, urls and management commands may compose any of them
+  (`test_apps_depend_downwards`). This keeps phase 0b's model moves free of import cycles.
+
 ## 2026-12-11: Restructure into domain apps (phase 0)
 
 - **Domain apps.** The single `core` app was split into `apps/<domain>/` packages (accounts, workspace, pages,

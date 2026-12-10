@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta, timezone
 from django.db import transaction
 from django.db.models import Max
 
-from apps.content.services import topics
+from apps.brand.services import topics
 from apps.linkedin_client.community_api import LinkedInAPI, LinkedInAPIError, enc, rl_list, rl_time
 from apps.linkedin_client.standardized import STAFF_LABELS
 from apps.workspace.services import market

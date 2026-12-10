@@ -13,7 +13,7 @@
 - companies.py    creating and changing companies
 - audit.py        filling created_by / updated_by
 
-Nothing here knows about HTTP: views in apps/accounts/views.py turn these results into cookies and responses.
+Nothing here knows about HTTP: views in apps/accounts/views/auth.py turn these results into cookies and responses.
 """
 
 from common.exceptions import AuthError as AuthError  # defined in common so the error handler needs no app import

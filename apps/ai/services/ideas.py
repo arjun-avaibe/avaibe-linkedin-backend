@@ -17,8 +17,8 @@ from apps.ai import claude
 from apps.ai.services.context import _round, fill
 from apps.analytics.services import performance as a
 from apps.analytics.services import reports
-from apps.analytics.services import suggestions as rules
-from apps.content.services import knowledge
+from apps.brand.services import knowledge
+from apps.recommendations.services import rules
 from apps.workspace.services import settings_store
 from common.conf import CLAUDE_MODEL
 from common.timeutil import now_utc, to_local
@@ -157,7 +157,7 @@ def build_context(account: Account) -> dict:
 def build_prompt(account: Account, focus: str | None) -> str:
     brand = dict(settings_store.get("brand"))
     # The Brand → Competitors page is the team's competitor list; fall back to the older Brand kit field
-    from apps.pages.services.account_docs import competitor_names
+    from apps.brand.services.account_docs import competitor_names
 
     brand["competitors"] = competitor_names(account.id) or brand.get("competitors", [])
     ctx = build_context(account)

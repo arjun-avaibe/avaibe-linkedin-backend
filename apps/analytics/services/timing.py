@@ -29,8 +29,7 @@ from statistics import median
 from typing import Any
 
 from apps.analytics.services import performance as a
-from apps.content.services import calendar_data
-from apps.workspace.services import market
+from apps.workspace.services import calendar_data, market
 from common.timeutil import DAYS, now_utc, slot_label, slot_labels, to_local, work_slot_labels
 
 PRIOR = 6  # shrinkage strength, in "posts showing no effect"
