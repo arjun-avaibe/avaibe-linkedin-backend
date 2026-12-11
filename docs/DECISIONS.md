@@ -56,10 +56,18 @@ The plan in [design/](design/) is the target: own database first, a rate-limited
 LinkedIn, 11-checkpoint snapshots, a four-layer data store, and a learning loop that proves suggestions with
 experiments. Built in four gated phases ([MILESTONES.md](MILESTONES.md)).
 
+## 2026-12-09: Scheduled posting (owner)
+
+An approved text, image, link or poll post can go out by itself at its planned time ("Post automatically"). The host
+has no scheduler, so cron-job.org calls `POST /api/linkedin/scheduled` every 5 minutes with `SCHEDULER_TOKEN`; the
+address stays unversioned so the job never has to change. Each post is claimed before it is sent and tried once only:
+a lost LinkedIn answer must never post it twice. A post more than 30 minutes late (the timer was down) is not sent and
+is flagged for the team; so is one LinkedIn refused. Editing or withdrawing an approved post turns it off.
+
 ## 2026-12-08: Post now (owner)
 
 The app posts text, image, link and poll posts on a connected company page (`w_organization_social`). Carousels and
-videos are posted by hand and marked as posted. No scheduled or automatic posting: a person always presses the button.
+videos are posted by hand and marked as posted. (Scheduled posting was added on 2026-12-09, above.)
 
 ## Standing decisions (owner)
 

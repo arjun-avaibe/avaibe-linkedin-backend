@@ -69,7 +69,7 @@ avaibe-linkedin-backend/
 │   ├── settings/dev.py       Local development (DEBUG on, dev_tools installed)
 │   ├── settings/test.py      `manage.py test` (SQLite unless TEST_DATABASE_URL is set)
 │   ├── settings/prod.py      Production: refuses to start if a required value is missing; HSTS, nosniff, frame DENY
-│   ├── urls.py               Root routes: /admin/, /api/v1/ (every app's urls.py), and 3 unversioned addresses
+│   ├── urls.py               Root routes: /admin/, /api/v1/ (every app's urls.py), and 4 unversioned addresses
 │   └── wsgi.py, asgi.py      Server entry points
 │
 ├── apps/                     One registered Django app per domain area (apps/<x>/apps.py, label "<x>"; the module
@@ -124,7 +124,8 @@ avaibe-linkedin-backend/
 │   │   ├── services/usage.py        count LinkedIn calls (SyncRun) against the daily budget; pause when over
 │   │   ├── management/commands/linkedin_tokens.py  connect a page with tokens made in LinkedIn's developer portal
 │   │   └── views.py, urls.py, serializers.py   (+ the LinkedIn OAuth callback, see config/urls.py)
-│   ├── publishing/           Post now: services.py posts text, image, link and poll posts through LinkedIn's Posts API
+│   ├── publishing/           services.py posts text, image, link and poll posts through LinkedIn's Posts API: Post now,
+│   │                         and publish_due() for scheduled posts (the outside timer, POST /api/linkedin/scheduled)
 │   ├── recommendations/      Suggestions: the rules that make them, the team's decisions (Implemented / Later / Not
 │   │   │                     implemented) and tracking whether implemented ones worked (30 days before / after)
 │   │   ├── services/         rules.py (rule-based suggestions), decisions.py, tracking.py
@@ -251,9 +252,10 @@ linkedin_client → workspace → accounts → pages → brand → analytics →
 
 - **Every route the app calls is under `/api/v1/`.** Each app's `urls.py` is mounted there by `config/urls.py`. A
   breaking change to a response goes to a new version, not into v1.
-- **Three addresses are not versioned**, because something outside this repo points at them: `GET /api/health`
+- **Four addresses are not versioned**, because something outside this repo points at them: `GET /api/health`
   (Render's health check and the Docker HEALTHCHECK), `GET /api/auth/callback` (the redirect URI registered with
-  Microsoft) and `GET /api/linkedin/callback` (the redirect URL on LinkedIn's developer app). Don't move them.
+  Microsoft), `GET /api/linkedin/callback` (the redirect URL on LinkedIn's developer app) and
+  `POST /api/linkedin/scheduled` (the scheduled-posting job on cron-job.org). Don't move them.
 - **Paths have no trailing slash** (`APPEND_SLASH = False`): `/api/v1/accounts`, not `/api/v1/accounts/`.
 - **Requests are validated with DRF serializers**: `data = validate(SomeSerializer, request.data)` from
   `common/params.py`. Invalid input → 422 with `{"detail": [{"loc": ["field"], "msg": "..."}]}`; the frontend shows the
@@ -270,8 +272,9 @@ linkedin_client → workspace → accounts → pages → brand → analytics →
   (`apps/accounts/auth/throttling.py`); a new scope needs a rate in `DEFAULT_THROTTLE_RATES`.
 - **Times**: stored in UTC; dates, "today" and posting slots use the company's time zone (its market profile). A time
   sent without an offset is read as the company's local time (`LocalDateTimeField`).
-- **LinkedIn and Claude calls happen only when someone acts**, never on page load. Every Claude call is stored as an
-  `AIRun` (tokens, cost) and counts toward the daily limit.
+- **LinkedIn and Claude calls happen only when someone acts**, never on page load. Two exceptions: when the app opens,
+  a page whose last sync is over 6 hours old is synced, and the scheduled-posting timer posts approved posts that are
+  due. Every Claude call is stored as an `AIRun` (tokens, cost) and counts toward the daily limit.
 - **Logging**: `log = logging.getLogger(__name__)`. Never log tokens, keys, emails or other personal data.
 
 ## 6. Decisions that are not yours to change
@@ -280,9 +283,12 @@ Ask the product owner before touching any of these (history in [docs/DECISIONS.m
 
 - **Company pages only.** No founder or personal profiles in features, endpoints or screens (`SHOWN_KINDS`).
 - **Two roles:** one super admin per company ("Owner" on screen, `superadmin` in code) and admins. No other roles.
-- **Posting: company pages only, Post now only.** Since 2026-12-08 the app posts text, image, link and poll posts on a
-  connected page (`apps/publishing/services.py`); carousels and videos are posted by hand and marked as posted. No
-  automatic or scheduled posting: a person always presses the button. Profile publishing was removed for good.
+- **Posting: company pages only.** Since 2026-12-08 the app posts text, image, link and poll posts on a connected page
+  (`apps/publishing/services.py`): with Post now, or, since 2026-12-09, by itself at the planned time when a person
+  approved it that way ("Post automatically"). The host has no scheduler: an outside timer (cron-job.org) calls
+  `POST /api/linkedin/scheduled` with `SCHEDULER_TOKEN`. A scheduled post is claimed before it is sent and tried once
+  only, never retried; one more than 30 minutes late is not sent and is flagged for the team. Carousels and videos are
+  posted by hand and marked as posted. Profile publishing was removed for good.
 - **No fake sign-in, demo login or sample-data mode.**
 - **Personal data:** link to people by `users.id`, never copy emails or names into other tables; hash emails and IP
   addresses used for limits; never log personal data, tokens or keys.

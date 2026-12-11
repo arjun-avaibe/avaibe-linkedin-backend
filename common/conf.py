@@ -24,6 +24,12 @@ LINKEDIN_AUTH_BASE = os.getenv("LINKEDIN_AUTH_BASE", "https://www.linkedin.com")
 LINKEDIN_REDIRECT_URI = os.getenv("LINKEDIN_REDIRECT_URI", f"{FRONTEND_URL}/api/linkedin/callback")
 
 
+def scheduler_token() -> str:
+    """The shared secret the outside timer (cron-job.org) sends to POST /api/linkedin/scheduled; empty = that address
+    is off and nothing is posted at its planned time. Read live so tests can switch it."""
+    return os.getenv("SCHEDULER_TOKEN", "").strip()
+
+
 def linkedin_settings() -> tuple[str, str, str]:
     """(client id, client secret, token encryption key). Read live so tests can switch them."""
     return os.getenv("LINKEDIN_CLIENT_ID", ""), os.getenv("LINKEDIN_CLIENT_SECRET", ""), os.getenv("TOKEN_ENCRYPTION_KEY", "")

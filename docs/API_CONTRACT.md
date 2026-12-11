@@ -7,7 +7,7 @@ in the same commit as a route change.
 
 - **Base path:** `/api/v1/`. No trailing slashes.
 - **Unversioned on purpose** (something outside this repo points at them): `GET /api/health`,
-  `GET /api/auth/callback`, `GET /api/linkedin/callback`.
+  `GET /api/auth/callback`, `GET /api/linkedin/callback`, `POST /api/linkedin/scheduled`.
 - **Auth:** the `avaibe_access` cookie (JWT, httpOnly). Unless marked *anyone*, a route needs a signed-in person.
   Writes need the CSRF header. Details: [auth.md](auth.md).
 - **Roles:** *owner* = the company's super admin (`superadmin` in code). *signed in* = owner or admin.
@@ -25,6 +25,7 @@ in the same commit as a route change.
 | GET | `/api/health` | anyone | 200 `{"status": "ok"}` when the database is reachable, 503 otherwise. `?whoami=1`: the caller's address as the app sees it (to set `TRUSTED_PROXY_COUNT`) |
 | GET | `/api/auth/callback` | anyone | Microsoft sends the browser back here after sign-in (registered redirect URI) |
 | GET | `/api/linkedin/callback` | anyone, valid state | LinkedIn sends the browser back here after a page admin approves the connection (registered redirect URL) |
+| POST | `/api/linkedin/scheduled` | the outside timer (`Authorization: Bearer <SCHEDULER_TOKEN>`; 403 otherwise, or when the token isn't set) | Posts the scheduled posts that are due: `{"posted", "failed", "missed"}` |
 
 ## accounts: sign-in, company, team (`apps/accounts`)
 
@@ -117,7 +118,7 @@ in the same commit as a route change.
 | GET, POST, DELETE | `/api/v1/planner/<planned_id>/media` | signed in | Its media file (carousel PDF, video) |
 | POST | `/api/v1/planner/<planned_id>/mark-posted` | signed in | Mark as posted by hand, with the post's link |
 | POST | `/api/v1/planner/<planned_id>/publish` | signed in | Post now on the connected company page |
-| POST | `/api/v1/planner/<planned_id>/approve` | signed in | Approve for its planned time |
+| POST | `/api/v1/planner/<planned_id>/approve` | signed in | Approve for its planned time. `{"now": true}`: it goes out now; `{"auto": true}`: the app posts it by itself at its planned time (text, image, link, poll on a connected page; the time must be in the future). Planned posts carry `auto_publish`, `auto_publish_until` and `publish_error` |
 | POST | `/api/v1/planner/<planned_id>/unapprove` | signed in | Withdraw the approval |
 
 ## analytics (`apps/analytics`)

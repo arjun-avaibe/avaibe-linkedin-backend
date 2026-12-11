@@ -1,6 +1,6 @@
-"""Every route. The app's API is versioned: /api/v1/... Three addresses stay unversioned because something outside
-this repo points at them: the health check (Render, Docker) and the two OAuth callbacks (registered with Microsoft
-and on LinkedIn's developer app)."""
+"""Every route. The app's API is versioned: /api/v1/... Four addresses stay unversioned because something outside
+this repo points at them: the health check (Render, Docker), the two OAuth callbacks (registered with Microsoft and on
+LinkedIn's developer app) and the scheduled-posting timer (the job on cron-job.org)."""
 
 from django.conf import settings
 from django.contrib import admin
@@ -36,6 +36,7 @@ urlpatterns = [
     path("api/health", ops_views.health),
     path("api/auth/callback", accounts_views.callback),  # the redirect URI registered with Microsoft
     path("api/linkedin/callback", linkedin_views.callback),  # the redirect URL on LinkedIn's developer app
+    path("api/linkedin/scheduled", linkedin_views.scheduled),  # the outside timer (cron-job.org; SCHEDULER_TOKEN, no sign-in)
 ]
 
 # Local stand-in for LinkedIn's API with dummy data (dev_tools/mock_linkedin). Only when MOCK_LINKEDIN=1, never in production.

@@ -7,13 +7,14 @@ Responses: SnapshotSerializer, PlannedPostSerializer, and post_out() for a post 
 snapshots and audience (the derived numbers come from apps/analytics/services/metrics.py).
 """
 
+from datetime import timedelta
 from typing import Any
 
 from rest_framework import serializers
 
 from apps.analytics.services.metrics import click_rate, engagement_rate, engagements, post_shares, post_summary
 from common.constants.posts import AUDIENCE_DIMENSIONS, CHECKPOINT_HOURS, FORMATS, GOALS, METRIC_FIELDS
-from common.constants.publishing import CAROUSEL_THEMES, PLANNED_FORMATS, POLL_DURATIONS
+from common.constants.publishing import AUTO_PUBLISH_LATE_MINUTES, CAROUSEL_THEMES, PLANNED_FORMATS, POLL_DURATIONS
 from common.fields import URL_PATTERN
 from common.params import flatten_errors
 from common.serializer_fields import IsoDateTimeField, LocalDateTimeField, OptionalTextField, StrictSerializer, choice
@@ -256,6 +257,10 @@ class PlannedPostSerializer(serializers.Serializer):
     cta = serializers.ReadOnlyField()
     keywords = serializers.SerializerMethodField()
     approved_at = IsoDateTimeField()
+    auto_publish = serializers.ReadOnlyField()
+    # Until then a scheduled post is the app's job; after it, a person has to act (the timer missed it)
+    auto_publish_until = serializers.SerializerMethodField()
+    publish_error = serializers.SerializerMethodField()
     published_at = IsoDateTimeField()
     linkedin_urn = serializers.ReadOnlyField()
     post_id = serializers.ReadOnlyField()
@@ -287,3 +292,11 @@ class PlannedPostSerializer(serializers.Serializer):
 
     def get_keywords(self, p: PlannedPost) -> list:
         return p.keywords or []
+
+    def get_auto_publish_until(self, p: PlannedPost) -> str | None:
+        if not (p.scheduled_at and p.auto_publish):
+            return None
+        return (as_utc(p.scheduled_at) + timedelta(minutes=AUTO_PUBLISH_LATE_MINUTES)).isoformat()
+
+    def get_publish_error(self, p: PlannedPost) -> str | None:
+        return p.publish_error or None

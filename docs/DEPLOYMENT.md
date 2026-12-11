@@ -14,7 +14,8 @@ tables is in [auth.md](auth.md).
 
 Vercel forwards `/api/...` to Render, so the browser only ever talks to the Vercel address (one site: cookies and
 the CSRF check work without cross-site settings). The app's routes are under `/api/v1/`; `/api/health`,
-`/api/auth/callback` and `/api/linkedin/callback` stay unversioned because Render, Microsoft and LinkedIn point at them.
+`/api/auth/callback`, `/api/linkedin/callback` and `/api/linkedin/scheduled` stay unversioned because Render, Microsoft,
+LinkedIn and cron-job.org point at them.
 
 ## 1. Settings on Render
 
@@ -36,6 +37,19 @@ LinkedIn connection (Settings → General → Connect): `LINKEDIN_CLIENT_ID`, `L
 Auth tab) and `TOKEN_ENCRYPTION_KEY` (a Fernet key, see `.env.example`; keep a copy: changing it means connecting the
 pages again). The developer app's redirect URLs must include `FRONTEND_URL` + `/api/linkedin/callback`. Without all
 three, the Connect button doesn't show.
+
+Scheduled posting: the hosting has no scheduler, so an outside timer calls the API every 5 minutes to post what is
+due. Without it, posts approved with "Post automatically" don't go out: 30 minutes after their time they show as due,
+with the reason, for someone to post by hand.
+1. Make a random value: `.\.venv\Scripts\python -c "import secrets; print(secrets.token_urlsafe(32))"` and set it as
+   `SCHEDULER_TOKEN` on Render.
+2. On [cron-job.org](https://cron-job.org) (free account), create a job: URL
+   `https://<the API's Render address>/api/linkedin/scheduled`, every 5 minutes, request method **POST**, and under
+   Advanced → Headers add `Authorization` = `Bearer <the same value>`.
+3. Run it once with **Test run**: the answer is `{"posted": 0, "failed": 0, "missed": 0}`. A 403 means the token
+   doesn't match.
+
+The calls also keep the free Render service awake, so the first visit of the day doesn't wait for it to start.
 
 Optional: `ANTHROPIC_API_KEY` (Claude features).
 
@@ -130,8 +144,8 @@ This release moves every app route from `/api/...` to `/api/v1/...`. Old screens
    first, then the frontend right after. Between the two, open screens show errors until reloaded.
 2. The refresh cookie's path changed from `/api/auth/` to `/api/v1/auth/`, so the old refresh cookie is no longer
    sent: **everyone signs in once** after the deploy. Nothing else is lost.
-3. Nothing changes on Render's health check, Microsoft's redirect URI or LinkedIn's redirect URL: those addresses are
-   unversioned.
+3. Nothing changes on Render's health check, Microsoft's redirect URI, LinkedIn's redirect URL or the cron-job.org
+   job for scheduled posting: those addresses are unversioned.
 
 ## Updating later
 

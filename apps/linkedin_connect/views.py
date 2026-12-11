@@ -7,11 +7,16 @@ POST   accounts/<id>/linkedin/page     choose which of the member's pages it is 
 POST   accounts/<id>/linkedin/sync     sync now, or only if due when the app opens (owner and admins)
 DELETE accounts/<id>/linkedin          disconnect (owner)
 GET    linkedin/usage                  API calls today against the daily budget, per day, the last sync
+POST   linkedin/scheduled              the outside timer: post what is due (SCHEDULER_TOKEN, no sign-in; unversioned,
+                                       see config/urls.py)
 """
 
+import hmac
 from urllib.parse import urlencode
 
-from django.http import HttpResponseRedirect
+from django.http import HttpResponseRedirect, JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
@@ -19,7 +24,8 @@ from apps.accounts.auth.permissions import check_account, require_superadmin
 from apps.linkedin_connect.serializers import ChoosePageSerializer, SyncSerializer
 from apps.linkedin_connect.services import connection as li
 from apps.linkedin_connect.services import usage as linkedin_usage
-from common.conf import FRONTEND_URL
+from apps.publishing import services as linkedin_publish
+from common.conf import FRONTEND_URL, scheduler_token
 from common.errors import fail
 from common.params import validate
 from core.models import Account
@@ -86,3 +92,15 @@ def callback(request):
     else:
         query = {"tab": "general", "linkedin": outcome, "account": str(account_id)}
     return HttpResponseRedirect(f"{FRONTEND_URL}/settings?{urlencode(query)}")
+
+
+@csrf_exempt
+@require_POST
+def scheduled(request):
+    """Public address for the outside timer (cron-job.org, every 5 minutes), which sends the shared token. The hosting
+    has no scheduler, so without it nothing is posted at its planned time."""
+    token = scheduler_token()
+    given = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+    if not token or not hmac.compare_digest(given.encode(), token.encode()):
+        return JsonResponse({"detail": "Not allowed."}, status=403)
+    return JsonResponse(linkedin_publish.publish_due())

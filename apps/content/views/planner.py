@@ -1,5 +1,6 @@
-"""Publishing queue: draft -> approved -> published. Posts go on LinkedIn through the app (Post now: text, image, link,
-poll) or by hand, then marked as posted. The rules are in apps/content/services/planner.py and linkedin_publish.py."""
+"""Publishing queue: draft -> approved -> published. Posts go on LinkedIn through the app (text, image, link, poll: Post
+now, or by itself at the planned time) or by hand, then marked as posted. The rules are in
+apps/content/services/planner.py and apps/publishing/services.py."""
 
 from django.http import FileResponse
 from rest_framework.decorators import api_view
@@ -99,7 +100,8 @@ def publish(request, planned_id: int):
 
 @api_view(["POST"])
 def approve(request, planned_id: int):
-    return _do(planner.approve, _get(planned_id, request.user), bool(request.data.get("now")))
+    """Approve; {"now": true} = it goes out now, {"auto": true} = the app posts it at its planned time."""
+    return _do(linkedin_publish.approve, _get(planned_id, request.user), bool(request.data.get("now")), bool(request.data.get("auto")))
 
 
 @api_view(["POST"])

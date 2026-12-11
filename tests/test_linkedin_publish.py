@@ -134,3 +134,114 @@ class PostNowTests(TestCase):
         self.assertEqual(
             text_to_little("Hi @all [1] *new* #AI_2026 # 50% <b>"), "Hi \\@all \\[1\\] \\*new\\* {hashtag|\\#|AI\\_2026} \\# 50% \\<b\\>"
         )
+
+
+class ScheduledPostingTests(TestCase):
+    """Approved posts set to post automatically go out when the outside timer calls; each is tried once only, so a
+    post can never go out twice."""
+
+    setUp = PostNowTests.setUp
+    planned = PostNowTests.planned
+
+    def scheduled(self, minutes: int = 60, **fields) -> PlannedPost:
+        from datetime import timedelta
+
+        p = self.planned(scheduled_at=now_utc() + timedelta(minutes=minutes), **fields)
+        with as_owner():
+            r = self.client.post(f"/api/v1/planner/{p.id}/approve", {"auto": True}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue(r.json()["auto_publish"])
+        return PlannedPost.objects.get(id=p.id)
+
+    def due(self, p: PlannedPost, minutes_ago: int = 2) -> None:
+        from datetime import timedelta
+
+        PlannedPost.objects.filter(id=p.id).update(scheduled_at=now_utc() - timedelta(minutes=minutes_ago))
+
+    def run_timer(self) -> dict:
+        from apps.publishing.services import publish_due
+
+        return publish_due()
+
+    def test_due_post_goes_out_once(self):
+        later = self.scheduled(minutes=120)
+        p = self.scheduled()
+        self.due(p)
+        self.assertEqual(self.run_timer(), {"posted": 1, "failed": 0, "missed": 0})
+        p.refresh_from_db()
+        self.assertEqual(p.status, "published")
+        self.assertEqual(p.post.notes, "Posted by the app at its planned time")
+        self.assertEqual(SyncRun.objects.get().trigger, "auto")
+        self.assertEqual(self.run_timer(), {"posted": 0, "failed": 0, "missed": 0})  # never twice
+        self.assertEqual(len(self.fake.posts), 1)
+        later.refresh_from_db()
+        self.assertEqual(later.status, "approved")  # not due yet
+
+    def test_only_what_the_app_can_post_and_only_in_the_future(self):
+        from datetime import timedelta
+
+        with as_owner():
+            past = self.planned(scheduled_at=now_utc() - timedelta(minutes=5))
+            r = self.client.post(f"/api/v1/planner/{past.id}/approve", {"auto": True, "now": True}, format="json")
+            self.assertEqual(r.status_code, 400)
+            carousel = self.planned(format="carousel", scheduled_at=now_utc() + timedelta(hours=1))
+            r = self.client.post(f"/api/v1/planner/{carousel.id}/approve", {"auto": True}, format="json")
+            self.assertEqual(r.status_code, 409)
+            self.assertIn("by hand", r.json()["detail"])
+
+    def test_a_late_timer_does_not_post(self):
+        p = self.scheduled()
+        self.due(p, minutes_ago=45)  # the timer was down
+        self.assertEqual(self.run_timer(), {"posted": 0, "failed": 0, "missed": 1})
+        p.refresh_from_db()
+        self.assertEqual((p.status, p.auto_publish), ("approved", False))
+        self.assertIn("timer didn't run", p.publish_error)
+        self.assertEqual(self.fake.posts, [])
+
+    def test_a_refusal_is_shown_and_not_retried(self):
+        p = self.scheduled()
+        self.due(p)
+        self.fake.fail = 403
+        self.assertEqual(self.run_timer(), {"posted": 0, "failed": 1, "missed": 0})
+        p.refresh_from_db()
+        self.assertFalse(p.auto_publish)
+        self.assertIn("admin", p.publish_error)
+        self.fake.fail = None
+        self.assertEqual(self.run_timer()["posted"], 0)
+        with as_owner():  # the team decides: Post now still works
+            self.assertEqual(self.client.post(f"/api/v1/planner/{p.id}/publish").status_code, 200)
+
+    def test_post_now_and_the_timer_cannot_both_post(self):
+        p = self.scheduled()
+        with as_owner():
+            self.assertEqual(self.client.post(f"/api/v1/planner/{p.id}/publish").status_code, 200)
+        self.due(p)
+        self.assertEqual(self.run_timer()["posted"], 0)  # Post now took it from the timer
+
+        q = self.scheduled()
+        PlannedPost.objects.filter(id=q.id).update(publish_attempted_at=now_utc())  # the timer is posting it
+        with as_owner():
+            r = self.client.post(f"/api/v1/planner/{q.id}/publish")
+            self.assertEqual(r.status_code, 409)
+            self.assertIn("right now", r.json()["detail"])
+            r = self.client.put(f"/api/v1/planner/{q.id}", {"account_id": self.acc.id, "caption": "Changed", "goal": "brand"}, format="json")
+            self.assertEqual(r.status_code, 409)
+        self.assertEqual(len(self.fake.posts), 1)
+
+    def test_an_edit_turns_it_off(self):
+        p = self.scheduled()
+        with as_owner():
+            r = self.client.put(f"/api/v1/planner/{p.id}", {"account_id": self.acc.id, "caption": "Changed", "goal": "brand"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual((r.json()["status"], r.json()["auto_publish"]), ("draft", False))
+
+    def test_timer_address_needs_the_token(self):
+        url = "/api/linkedin/scheduled"
+        with mock.patch.dict(os.environ, {"SCHEDULER_TOKEN": ""}):
+            self.assertEqual(self.client.post(url, HTTP_AUTHORIZATION="Bearer anything").status_code, 403)  # off
+        with mock.patch.dict(os.environ, {"SCHEDULER_TOKEN": "timer-secret"}):
+            self.assertEqual(self.client.post(url, HTTP_AUTHORIZATION="Bearer wrong").status_code, 403)
+            self.assertEqual(self.client.get(url, HTTP_AUTHORIZATION="Bearer timer-secret").status_code, 405)
+            r = self.client.post(url, HTTP_AUTHORIZATION="Bearer timer-secret")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json(), {"posted": 0, "failed": 0, "missed": 0})
