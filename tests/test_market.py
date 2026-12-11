@@ -381,7 +381,7 @@ class CalendarTests(TestCase):
 
 class CountryListTests(SimpleTestCase):
     def test_frontend_and_server_list_the_same_countries(self):
-        """src/lib/countries.ts (pickers, regions) and core/constants/markets.py (presets) must name the same countries,
+        """src/lib/countries.ts (pickers, regions) and common/constants/markets.py (presets) must name the same countries,
         with the same names, currencies and other names."""
         import re
         from pathlib import Path

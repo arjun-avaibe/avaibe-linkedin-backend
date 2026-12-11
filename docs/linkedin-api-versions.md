@@ -31,7 +31,7 @@ month, named `YYYYMM`. Each version is supported for at least a year, then refus
    listed above.
 2. Change the default in `common/conf.py` and the example in `.env.example`. If `LINKEDIN_API_VERSION` is set on Render,
    change or remove it there too.
-3. Adjust `apps/ingestion/services/sync.py`, `linkedin_publish.py` and the mock (`dev_tools/mock_linkedin`) for any
+3. Adjust `apps/ingestion/services/sync.py`, `apps/publishing/services.py` and the mock (`dev_tools/mock_linkedin`) for any
    field that changed, then run the tests.
 4. After the push, run a sync from Settings and check that it finishes without an error.
 5. Update the table above.
