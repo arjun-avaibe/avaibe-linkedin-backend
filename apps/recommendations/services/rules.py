@@ -14,6 +14,7 @@ from typing import Any
 from apps.analytics.services import performance as a
 from apps.analytics.services import reports
 from apps.workspace.services import market
+from common.constants.suggestions import GROUP_MIN_POSTS, HIGH_CONFIDENCE_POSTS
 from common.timeutil import local_zone, now_utc, slot_label
 from core.models import Post
 
@@ -36,7 +37,9 @@ def _n(x: float | None) -> str:
     return "—" if x is None else f"{x:,.0f}"
 
 
-def _confidence(n: int, pct: int | None = None, strong: int = 6, ok: int = 3, below: bool = False) -> dict[str, Any]:
+def _confidence(
+    n: int, pct: int | None = None, strong: int = HIGH_CONFIDENCE_POSTS, ok: int = GROUP_MIN_POSTS, below: bool = False
+) -> dict[str, Any]:
     """Level from the number of posts; `pct` = the measured share of those posts that beat (or, with below=True, fell
     short of) the typical post. Only measured suggestions carry a percentage."""
     share = ""
@@ -58,7 +61,7 @@ def _share(rows: list, metric: str, baseline: float | None, match, below: bool =
     if not baseline:
         return None
     vals = [v for v in (r.value(metric) for r in rows if match(r)) if v is not None]
-    if len(vals) < 3:
+    if len(vals) < GROUP_MIN_POSTS:
         return None
     hits = sum(1 for v in vals if (v < baseline if below else v > baseline))
     return round(100 * hits / len(vals))
@@ -217,7 +220,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
                     f"{best['posts']} posts in this slot had a median of {_n(best['median'])} {mlabel}, vs {_n(baseline)} across all posts ({_pct(lift)}).",
                     "Strongest slot with sufficient posts for comparison; slots with fewer posts are excluded.",
                 ],
-                boost="Posting when the audience is most active strengthens early engagement, which LinkedIn tends to reward with wider distribution.",
+                boost="Puts upcoming posts in the slot where your own posts have reached the most people so far.",
                 risk=(
                     "Concentrating all posts in one slot can cause posts to compete and fatigue followers; "
                     "the advantage may also reflect the topics posted then. Continue testing one other slot each week."
@@ -260,9 +263,16 @@ def build(posts: list[Post]) -> dict[str, Any]:
                 )
             )
 
+    # Format, topic and CTA patterns need a baseline of posts first: with fewer, one strong post decides the "winner"
+    patterns = len(rows) >= a.min_history()
+
     # ---------------------------------------------------------------- format
     fkey = "median_target_impressions" if has_audience else "median_impressions"
-    fmts = [f for f in reports.format_comparison(posts, cp) if f["format"] != "untagged" and _count(f, has_audience) >= 3 and f[fkey] is not None]
+    fmts = [
+        f
+        for f in reports.format_comparison(posts, cp)
+        if patterns and f["format"] != "untagged" and _count(f, has_audience) >= GROUP_MIN_POSTS and f[fkey] is not None
+    ]
     if fmts:
         top = max(fmts, key=lambda f: f[fkey])
         lift = top[fkey] / baseline - 1
@@ -280,7 +290,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
                     why=[
                         f"{n} {name} posts{' with audience data' if has_audience else ''} reached a median of {_n(top[fkey])} {mlabel}, vs {_n(baseline)} overall ({_pct(lift)}).",
                     ],
-                    boost="Proven formats are the fastest way to increase reach without changing topics.",
+                    boost=f"{name.capitalize()} posts have already reached more people than your typical post, without a change of topic.",
                     risk=(
                         "Over-reliance on one format can make the feed repetitive and reduce engagement. "
                         "Some formats (video, carousels) require more effort; quality may suffer if rushed."
@@ -293,7 +303,11 @@ def build(posts: list[Post]) -> dict[str, Any]:
 
     # ---------------------------------------------------------------- topics
     gkey = "median_target_impressions" if has_audience else "median_impressions"
-    topics = [g for g in reports.groups(posts, cp, "topic") if _count(g, has_audience) >= 3 and g["key"] != "(not set)" and g[gkey] is not None]
+    topics = [
+        g
+        for g in reports.groups(posts, cp, "topic")
+        if patterns and _count(g, has_audience) >= GROUP_MIN_POSTS and g["key"] != "(not set)" and g[gkey] is not None
+    ]
     suffix = " with audience data" if has_audience else ""
     if topics:
         best_t = max(topics, key=lambda g: g[gkey])
@@ -311,7 +325,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
                     why=[
                         f"{_count(best_t, has_audience)} posts on this topic{suffix} reached a median of {_n(best_t[gkey])} {mlabel}, vs {_n(baseline)} overall ({_pct(lift)})."
                     ],
-                    boost="Topics with proven audience response tend to keep performing and strengthen brand recognition.",
+                    boost="This topic has already reached more people than your typical post.",
                     risk="Repeating the same angle causes topic fatigue and lower reach. Vary the angle (case study, checklist, opinion, question).",
                     confidence=_confidence(_count(best_t, has_audience), _share(rows, metric, baseline, lambda r: r.post.topic == best_t["key"])),
                     measure={
@@ -350,7 +364,11 @@ def build(posts: list[Post]) -> dict[str, Any]:
             )
 
     # ---------------------------------------------------------------- CTA (clicks, not just likes)
-    ctas = [g for g in reports.groups(posts, cp, "cta") if g["posts"] >= 3 and g["key"] != "(not set)" and g["median_clicks"] is not None]
+    ctas = [
+        g
+        for g in reports.groups(posts, cp, "cta")
+        if patterns and g["posts"] >= GROUP_MIN_POSTS and g["key"] != "(not set)" and g["median_clicks"] is not None
+    ]
     overall_clicks = a.median_of([r.snap.clicks for r in rows])
     if ctas and overall_clicks:
         best_c = max(ctas, key=lambda g: g["median_clicks"])
@@ -368,7 +386,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
                         f"{best_c['posts']} posts with this CTA got a median of {_n(best_c['median_clicks'])} clicks, vs {_n(overall_clicks)} overall ({_pct(lift)})."
                     ],
                     boost="Clicks indicate stronger intent than reactions and are closer to an enquiry.",
-                    risk="Direct CTAs on every post can appear promotional and reduce comments and reach. Limit them to about 1 in 3 posts.",
+                    risk="Direct CTAs on every post can appear promotional. Compare comments and reach on these posts with your others.",
                     confidence=_confidence(best_c["posts"], _share(rows, "clicks", overall_clicks, lambda r: r.post.cta == best_c["key"])),
                     measure={"metric": "Median clicks and click rate", "period": "4 weeks", "target": f"Above {_n(overall_clicks)} clicks"},
                     action={"label": "CTA analysis", "to": "/data?tab=content"},
@@ -390,9 +408,12 @@ def build(posts: list[Post]) -> dict[str, Any]:
                 why=[
                     f"Only {sum(last4)} post{'s' if sum(last4) != 1 else ''} in the last 4 weeks; {cons['weeks_without_posts']} of the last 12 weeks had none."
                 ],
-                boost="Consistent posting maintains feed visibility and builds steady reach.",
+                boost="More posts give every comparison here (timing, format, topic) enough data to rely on.",
                 risk="Higher frequency with weaker content can reduce average engagement. Prioritise quality over frequency.",
-                confidence={"level": "medium", "reason": "Widely observed pattern; confirm against the account's trend over the next month."},
+                confidence={
+                    "level": "low",
+                    "reason": f"Based on your posting record ({sum(last4)} posts in 4 weeks). Not yet measured on this page: compare the 30-day median after a month.",
+                },
                 measure={
                     "metric": "Posts per week and 30-day median reach",
                     "period": "4–6 weeks",
@@ -416,7 +437,7 @@ def build(posts: list[Post]) -> dict[str, Any]:
                     f"{FORMAT_NAMES.get(dom['format'], dom['format']).capitalize()} posts produced {dom['share'] * 100:.0f}% of impressions in the last 90 days."
                 ],
                 boost="Diversifying formats reduces dependence on a single format if platform behaviour changes.",
-                risk="New formats typically start weaker; total reach may dip for a few weeks.",
+                risk="Other formats have no track record on this page yet; total reach may dip while you test them.",
                 confidence={"level": "medium", "reason": "Concentration risk, not a performance prediction."},
                 measure={"metric": "Share of impressions by format", "period": "90 days", "target": "No single format above 60%"},
                 action={"label": "Consistency view", "to": "/data?tab=consistency"},
@@ -426,6 +447,10 @@ def build(posts: list[Post]) -> dict[str, Any]:
     w30 = next((w for w in cons["windows"] if w["days"] == 30), None)
     trend_key = "target_impressions_trend" if has_audience else "median_impressions_trend"
     if w30 and w30.get(trend_key) == "declining":
+        mkey = "median_target_impressions" if has_audience else "median_impressions"
+        cur, prev = w30["current"], w30["previous"]
+        n_cur, n_prev = _count(cur, has_audience), _count(prev, has_audience)
+        change = cur[mkey] / prev[mkey] - 1  # "declining" means both medians exist and the earlier one is above 0
         out.append(
             _s(
                 id="decline",
@@ -434,10 +459,13 @@ def build(posts: list[Post]) -> dict[str, Any]:
                 title="Investigate the drop in reach over the last 30 days",
                 when="This week",
                 who="All target segments",
-                why=["The median per post in the last 30 days is more than the trend threshold below the 30 days before."],
-                boost="Identifying the cause early (topic, timing, format, founder shares) prevents a sustained decline.",
+                why=[
+                    f"Last 30 days: median {_n(cur[mkey])} {mlabel} per post across {n_cur} post{'s' if n_cur != 1 else ''}.",
+                    f"The 30 days before: {_n(prev[mkey])} across {n_prev} post{'s' if n_prev != 1 else ''} ({_pct(change)}).",
+                ],
+                boost="Identifying the cause early (topic, timing, format) prevents a sustained decline.",
                 risk="Over-reacting to a short dip may abandon effective tactics. Review the lowest posts first and change one variable at a time.",
-                confidence={"level": "medium", "reason": "Trend across two 30-day windows; small samples can vary."},
+                confidence=_confidence(min(n_cur, n_prev)),
                 measure={"metric": f"30-day median {mlabel}", "period": "Next 30 days", "target": "Back to the previous level"},
                 action={"label": "Lowest posts", "to": "/data?tab=rankings"},
             )
