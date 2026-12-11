@@ -3,7 +3,7 @@
 The target market (countries, cities, industries) comes from the market profile (Settings -> Market); the
 decision-maker and job-function keywords from the audience definitions (Settings -> Audience definitions).
 Values are matched case-insensitively as substrings of what LinkedIn shows
-(e.g. "Dubai, United Arab Emirates" matches "dubai").
+(e.g. "Dubai, United Arab Emirates" matches "dubai"); places (countries, cities) only as whole words.
 
 Shares are computed from LinkedIn's audience breakdowns, which list only the
 top values. A share is therefore a LOWER BOUND, not an exact figure.
@@ -11,6 +11,7 @@ Each segment uses one dimension, so dimensions are never added together
 (that would double-count the same viewers).
 """
 
+import re
 from typing import Iterable
 
 from apps.workspace.services import market, settings_store
@@ -23,6 +24,11 @@ def _cfg() -> dict:
 def _match(value: str, keywords: Iterable[str]) -> bool:
     v = value.lower()
     return any(k in v for k in keywords)
+
+
+def has_place(value: str, name: str) -> bool:
+    """Whether a lower-case location value names a place as whole words ("oman" is in "muscat, oman", not "romania")."""
+    return re.search(rf"(?<!\w){re.escape(name)}(?!\w)", value) is not None
 
 
 def _share(rows: list[tuple[str, str, float]], dimension: str, keywords: Iterable[str]) -> float | None:
@@ -45,7 +51,8 @@ def target_share(rows: list[tuple[str, str, float]]) -> float | None:
     p = market.profile()
     countries = {v.strip().lower(): s for d, v, s in rows if d == "country"}
     if countries:
-        return min(1.0, sum(countries.get(n.lower(), 0.0) for n in p["target_country_names"]))
+        names = set(p["location_keywords"])  # the target countries' names, other names, and cities (never a country row)
+        return min(1.0, sum(share for v, share in countries.items() if v in names))
     loc = [(v.strip().lower(), s) for d, v, s in rows if d == "location"]
     if not loc:
         return None
@@ -59,17 +66,14 @@ def target_share(rows: list[tuple[str, str, float]]) -> float | None:
             picked = level
         else:
             picked = [
-                i
-                for i, (v, _) in enumerate(loc)
-                if i not in counted and (name in v or any(p["city_countries"].get(c, "").lower() == name and c in v for c in p["city_countries"]))
+                i for i, (v, _) in enumerate(loc)
+                if i not in counted and (has_place(v, name) or any(p["city_countries"].get(c, "").lower() == name and has_place(v, c) for c in p["city_countries"]))
             ]
         total += sum(loc[i][1] for i in picked)
         counted.update(picked)
     for i, (v, s) in enumerate(loc):
-        in_whole_country = (
-            any(name in v for name in whole) or p["city_countries"].get(next((c for c in p["city_countries"] if c in v), ""), "").lower() in whole
-        )
-        if i not in counted and not in_whole_country and _match(v, p["location_keywords"]):
+        in_whole_country = any(has_place(v, name) for name in whole) or p["city_countries"].get(next((c for c in p["city_countries"] if has_place(v, c)), ""), "").lower() in whole
+        if i not in counted and not in_whole_country and any(has_place(v, k) for k in p["location_keywords"]):
             total += s
     return min(1.0, total)
 

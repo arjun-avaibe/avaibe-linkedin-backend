@@ -2,7 +2,7 @@
 target countries or its own country, and the Owner sets it in Settings -> Market or, optionally, when adding the
 company."""
 
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
 from apps.workspace.services import market, settings_store
@@ -55,9 +55,9 @@ class MarketProfileTests(TestCase):
         self.assertEqual((p["posting_hours"], p["target_cities"]), ({"start": 7, "end": 19}, ["dubai"]))
 
     def test_a_country_without_a_preset_falls_back(self):
-        Company.objects.filter(id=self.co.id).update(country="NZ")
+        Company.objects.filter(id=self.co.id).update(country="IS")
         p = market.profile(self.co.id)
-        self.assertEqual((p["target_countries"], p["time_zone"], p["currency"], p["target_cities"]), (["NZ"], "UTC", "USD", []))
+        self.assertEqual((p["target_countries"], p["time_zone"], p["currency"], p["target_cities"]), (["IS"], "UTC", "USD", []))
 
     def test_settings_screen_saves_and_checks_the_profile(self):
         c = sign_in(APIClient(), self.owner)
@@ -279,6 +279,24 @@ class SeveralCountriesTests(TestCase):
         # Khobar is inside Saudi Arabia (counted whole); the typed-in "fujairah region" adds once
         self.assertAlmostEqual(self.share(rows, target_cities=["al khobar area", "fujairah region"]), 0.12)
 
+    def test_places_match_as_whole_words(self):
+        """'Oman' must not count Romania, nor 'India' Indiana."""
+        settings_store.save("market", {"target_countries": ["OM", "IN"]}, self.co.id)
+        market.use_company(self.co.id)
+        from apps.analytics.services.segments import target_share
+
+        rows = [("Bucharest, Romania", 0.30), ("Indianapolis, Indiana, United States", 0.10), ("Muscat, Oman", 0.05), ("Pune, India", 0.02)]
+        self.assertAlmostEqual(target_share([("location", v, s) for v, s in rows]), 0.07)
+
+    def test_other_names_linkedin_uses_count(self):
+        """TÃ¼rkiye may appear as Turkey; Hong Kong SAR as Hong Kong."""
+        from apps.analytics.services.segments import target_share
+
+        settings_store.save("market", {"target_countries": ["TR", "HK"]}, self.co.id)
+        market.use_company(self.co.id)
+        self.assertAlmostEqual(target_share([("location", "Istanbul, Turkey", 0.10), ("location", "Hong Kong", 0.05)]), 0.15)
+        self.assertAlmostEqual(target_share([("country", "Turkey", 0.10), ("country", "Hong Kong SAR", 0.04), ("country", "India", 0.5)]), 0.14)
+
     def test_exact_country_counts_win(self):
         """With LinkedIn's per-country counts (API sync), the share is their sum; the top-places list is not added."""
         from apps.analytics.services.segments import target_share
@@ -359,3 +377,30 @@ class CalendarTests(TestCase):
         self.items(target_countries=["SA"])
         self.assertIn("holiday", day_labels(date(2026, 9, 23)))  # Saudi National Day
         self.assertNotIn("holiday", day_labels(date(2026, 12, 2)))  # UAE National Day: not this market
+
+
+class CountryListTests(SimpleTestCase):
+    def test_frontend_and_server_list_the_same_countries(self):
+        """src/lib/countries.ts (pickers, regions) and core/constants/markets.py (presets) must name the same countries,
+        with the same names, currencies and other names."""
+        import re
+        from pathlib import Path
+
+        from common.constants.markets import COUNTRIES
+
+        ts = (Path(__file__).resolve().parents[3] / "frontend" / "src" / "lib" / "countries.ts")
+        if not ts.exists():
+            self.skipTest("the frontend repository isn't next to the server")
+        front = {}
+        for iso, name, cur, aka in re.findall(r"iso: '(\w\w)', name: '([^']+)', code: '\d+', currency: '(\w+)'(?:, aka: \[([^\]]*)\])?", ts.read_text(encoding="utf-8")):
+            front[iso] = (name, cur, re.findall(r"'([^']+)'", aka))
+        back = {iso: (c["name"], c["currency"], c.get("aka", [])) for iso, c in COUNTRIES.items()}
+        self.assertEqual(front, back)
+        from common.constants.markets import MAX_TARGET_COUNTRIES
+
+        limit = re.search(r"MAX_TARGET_COUNTRIES = (\d+)", (ts.parent / "markets.ts").read_text(encoding="utf-8"))
+        self.assertEqual(int(limit.group(1)), MAX_TARGET_COUNTRIES)
+        regions = re.findall(r"codes: \[([^\]]*)\]", ts.read_text(encoding="utf-8"))
+        self.assertTrue(regions)
+        for codes in regions:
+            self.assertEqual([c for c in re.findall(r"'(\w\w)'", codes) if c not in COUNTRIES], [])

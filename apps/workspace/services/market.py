@@ -51,8 +51,10 @@ def profile(company_id: int | None = None) -> dict[str, Any]:
         "target_industries": industries,
         "target_industry_labels": [INDUSTRIES[i]["label"] for i in industries],
         "industry_keywords": [k for i in industries for k in INDUSTRIES[i]["keywords"]],
-        # What LinkedIn location values must contain to count as the target market: country names, then cities
-        "location_keywords": [n.lower() for n in country_names] + cities,
+        # Words a LinkedIn location value must contain to count as the target market: country names (and other names
+        # LinkedIn uses for them), then cities
+        "location_keywords": [n.lower() for n in country_names]
+        + [a for iso in countries for a in COUNTRIES.get(iso, {}).get("aka", [])] + cities,
         # Which target country a city belongs to (LinkedIn sometimes lists a place without its country, e.g. "Riyadh")
         "city_countries": _city_countries(countries, saved["target_cities"]),
         "time_zone": saved["time_zone"] or base["time_zone"],
